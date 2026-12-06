@@ -1,0 +1,31 @@
+# Dependencies & Build
+node_modules/
+dist/
+dist-ssr/
+coverage/
+
+# Environment & Secrets
+.env
+.env.*
+client/.env
+client/.env.*
+server/.env
+server/.env.*
+!.env.example
+!client/.env.example
+!server/.env.example
+*.pem
+*.key
+now9-key.pem
+
+# Logs & Backups
+logs/
+*.log
+backups/
+uploads/
+
+# OS & Editors
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/

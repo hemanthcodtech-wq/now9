@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+now9-key.pem
+logs/
+*.log
+uploads/
+backups/
+coverage/
+.DS_Store

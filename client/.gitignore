@@ -1,0 +1,19 @@
+# Dependencies & Build
+node_modules/
+dist/
+dist-ssr/
+.vite/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.local
+
+# Logs & OS
+logs/
+*.log
+npm-debug.log*
+.DS_Store

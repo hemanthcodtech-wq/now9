@@ -46,6 +46,14 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
     const ready = await request(app).get('/api/v1/ready');
     expect(ready.status).toBe(200);
     expect(ready.body.data.database).toBe('connected');
+
+    const corsRes = await request(app)
+      .options('/api/polls')
+      .set('Origin', 'https://now9-two.vercel.app')
+      .set('Access-Control-Request-Method', 'GET');
+    expect(corsRes.status).toBe(204);
+    expect(corsRes.headers['access-control-allow-origin']).toBe('https://now9-two.vercel.app');
+    expect(corsRes.headers['access-control-allow-credentials']).toBe('true');
   });
 
   test('news, broadcasts, videos, boss of house, ballots, and admin dashboard aggregations', async () => {

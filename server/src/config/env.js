@@ -18,8 +18,12 @@ const envSchema = z.object({
 
   MONGO_URI: z.string().trim().default('mongodb://127.0.0.1:27017/now9'),
 
-  FRONTEND_URL: z.string().default('http://localhost:3000'),
-  CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:5173,https://now9-seven.vercel.app'),
+  FRONTEND_URL: z.string().trim().default('https://now9-two.vercel.app'),
+  CORS_ORIGINS: z
+    .string()
+    .default(
+      'http://localhost:3000,http://localhost:5173,https://now9-two.vercel.app,https://now9-seven.vercel.app,https://*.vercel.app'
+    ),
 
   JWT_ACCESS_SECRET: z.string().default('dev_now9_access_secret_key_change_in_production_32chars'),
   JWT_REFRESH_SECRET: z.string().default('dev_now9_refresh_secret_key_change_in_production_32chars'),
@@ -79,16 +83,23 @@ if (config.NODE_ENV === 'production') {
 export const env = Object.freeze({
   ...config,
   BCRYPT_SALT_ROUNDS: config.NODE_ENV === 'test' ? 4 : config.BCRYPT_SALT_ROUNDS,
-  corsOriginList: config.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+  corsOriginList: config.CORS_ORIGINS.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
+    .filter(Boolean)
 });
 
 export function isAllowedCorsOrigin(origin) {
   if (!origin) return true;
+  const normalized = String(origin).trim().replace(/\/+$/, '');
+  if (env.FRONTEND_URL && normalized === env.FRONTEND_URL.replace(/\/+$/, '')) {
+    return true;
+  }
   return env.corsOriginList.some((allowed) => {
-    if (allowed === origin) return true;
+    if (allowed === '*') return true;
+    if (allowed === normalized) return true;
     if (allowed.includes('*')) {
       const escaped = allowed.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[a-zA-Z0-9-]+');
-      return new RegExp(`^${escaped}$`).test(origin);
+      return new RegExp(`^${escaped}$`).test(normalized);
     }
     return false;
   });

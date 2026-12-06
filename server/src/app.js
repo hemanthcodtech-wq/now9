@@ -27,19 +27,20 @@ export function createApp() {
     })
   );
 
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (isAllowedCorsOrigin(origin)) {
-          return callback(null, true);
-        }
-        return callback(new ForbiddenError(`Origin ${origin} not allowed by CORS`, 'CORS_ORIGIN_DENIED'));
-      },
-      credentials: true,
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Device-Id', 'Idempotency-Key']
-    })
-  );
+  const corsOptions = {
+    origin(origin, callback) {
+      if (isAllowedCorsOrigin(origin)) {
+        return callback(null, true);
+      }
+      return callback(new ForbiddenError(`Origin ${origin} not allowed by CORS`, 'CORS_ORIGIN_DENIED'));
+    },
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id', 'X-Device-Id', 'Idempotency-Key']
+  };
+
+  app.use(cors(corsOptions));
+  app.options('*', cors(corsOptions));
 
   app.use(compression());
   app.use(express.json({ limit: '2mb' }));

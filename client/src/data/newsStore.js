@@ -33,7 +33,7 @@ export function getPublishedNews() {
   }
 }
 
-export function publishNewsItem({ title, category = 'Mahabubnagar', summary = '', content = '' }) {
+export function publishNewsItem({ title, category = 'Mahabubnagar', summary = '', content = '', img = '' }) {
   if (typeof window === 'undefined') return null;
   const current = getPublishedNews();
 
@@ -57,7 +57,7 @@ export function publishNewsItem({ title, category = 'Mahabubnagar', summary = ''
     reads: '0 readers',
     category,
     source: 'NowNine Live Wire',
-    img: '/assets/news_debate_studio.jpg',
+    img: String(img || '').trim() || '/assets/news_debate_studio.jpg',
     isLive: true
   };
 

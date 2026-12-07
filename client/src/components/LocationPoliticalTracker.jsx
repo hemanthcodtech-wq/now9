@@ -56,6 +56,26 @@ export default function LocationPoliticalTracker({ onTakeFullSurvey, onDistrictD
   const currentState = statesData[selectedStateKey];
   const currentDistrict = currentState.districts.find(d => d.id === selectedDistrictId) || currentState.districts[0];
 
+  const getLockedTrackerVote = (distId) => {
+    if (typeof window === 'undefined' || !distId) return null;
+    try {
+      const map = JSON.parse(localStorage.getItem('now9_tracker_locked_v1') || '{}');
+      return map?.[distId] || null;
+    } catch {
+      return null;
+    }
+  };
+
+  useEffect(() => {
+    const locked = getLockedTrackerVote(selectedDistrictId);
+    if (locked?.selectedParty) {
+      setSelectedParty(locked.selectedParty);
+      setDevelopmentVote(locked.developmentVote);
+      setApproachableVote(locked.approachableVote);
+      setSurveyStep(4);
+    }
+  }, [selectedDistrictId]);
+
   // Real-time present district tracking logic
   const trackPresentDistrict = () => {
     setIsLocating(true);
@@ -205,6 +225,7 @@ export default function LocationPoliticalTracker({ onTakeFullSurvey, onDistrictD
 
   // Step 1: User selects a party -> automatically moves to Step 2 (Regional Development)
   const handleSelectParty = (party) => {
+    if (getLockedTrackerVote(selectedDistrictId)) return;
     setSelectedParty(party);
     setSurveyStep(2);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
@@ -217,6 +238,7 @@ export default function LocationPoliticalTracker({ onTakeFullSurvey, onDistrictD
 
   // Step 2: User votes on Regional Development (Yes or No) -> moves to Step 3 (Approachable Person)
   const handleVoteDevelopment = (vote) => {
+    if (getLockedTrackerVote(selectedDistrictId)) return;
     setDevelopmentVote(vote);
     setSurveyStep(3);
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
@@ -229,8 +251,14 @@ export default function LocationPoliticalTracker({ onTakeFullSurvey, onDistrictD
 
   // Step 3: User votes on Approachable Person (Yes or No) -> moves to Step 4 (Results Summary)
   const handleVoteApproachable = (vote) => {
+    if (getLockedTrackerVote(selectedDistrictId)) return;
     setApproachableVote(vote);
     setSurveyStep(4);
+    try {
+      const map = JSON.parse(localStorage.getItem('now9_tracker_locked_v1') || '{}');
+      map[selectedDistrictId] = { selectedParty, developmentVote, approachableVote: vote, timestamp: Date.now() };
+      localStorage.setItem('now9_tracker_locked_v1', JSON.stringify(map));
+    } catch {}
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setTimeout(() => {
         const el = document.getElementById('evaluation-flow');
@@ -239,8 +267,9 @@ export default function LocationPoliticalTracker({ onTakeFullSurvey, onDistrictD
     }
   };
 
-  // Reset survey flow to start again
+  // Reset survey flow only when selected district does not already have a locked vote
   const handleResetSurvey = () => {
+    if (getLockedTrackerVote(selectedDistrictId)) return;
     setSurveyStep(1);
     setSelectedParty(null);
     setDevelopmentVote(null);

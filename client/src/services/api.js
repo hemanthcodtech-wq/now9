@@ -99,53 +99,110 @@ async function coordinateRefresh() {
   return refreshPromise;
 }
 
+const inFlightGets = new Map();
+const shortGetCache = new Map();
+const MICRO_CACHE_TTL_MS = 2500;
+
+export function invalidateApiGetCache(prefix = '') {
+  if (!prefix) {
+    shortGetCache.clear();
+    return;
+  }
+  for (const k of shortGetCache.keys()) {
+    if (k.includes(prefix)) shortGetCache.delete(k);
+  }
+}
+
 export async function apiRequest(path, options = {}) {
-  const { accessToken } = getStoredAuth();
-  const isFormData = options.body instanceof FormData;
-  const headers = {
-    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-    'X-Device-Id': getOrCreateAnonDeviceId(),
-    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-    ...(options.headers || {})
+  const method = String(options.method || 'GET').toUpperCase();
+  const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
+
+  // Clear micro-cache on write mutations so fresh reads fetch immediately
+  if (method !== 'GET' && method !== 'HEAD') {
+    shortGetCache.clear();
+  }
+
+  // Coalesce concurrent identical GETs & reuse 2.5s micro-cache (skip auth/me and raw blobs)
+  const canDedupGet =
+    method === 'GET' &&
+    !options.rawResponse &&
+    !options.noCache &&
+    !path.includes('/auth/') &&
+    !path.includes('/my-vote');
+
+  const cacheKey = canDedupGet ? `${getStoredAuth().accessToken ? 'auth' : 'pub'}:${url}` : null;
+  if (cacheKey) {
+    const cached = shortGetCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    if (inFlightGets.has(cacheKey)) {
+      return inFlightGets.get(cacheKey);
+    }
+  }
+
+  const execute = async () => {
+    const { accessToken } = getStoredAuth();
+    const isFormData = options.body instanceof FormData;
+    const headers = {
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+      'X-Device-Id': getOrCreateAnonDeviceId(),
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...(options.headers || {})
+    };
+
+    let response = await fetch(url, {
+      ...options,
+      headers,
+      credentials: 'include'
+    });
+
+    if (response.status === 401 && !options._retried && !path.includes('/auth/refresh') && !path.includes('/auth/login') && !path.includes('/auth/admin/login')) {
+      const newToken = await coordinateRefresh();
+      if (newToken) {
+        response = await fetch(url, {
+          ...options,
+          _retried: true,
+          headers: { ...headers, Authorization: `Bearer ${newToken}` },
+          credentials: 'include'
+        });
+      } else if (accessToken) {
+        clearStoredAuth();
+      }
+    }
+
+    if (options.rawResponse) {
+      if (!response.ok) {
+        throw new Error(`API Error: ${response.status}`);
+      }
+      return response;
+    }
+
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const err = new Error(json.message || json.error || `API Error: ${response.status}`);
+      err.status = response.status;
+      err.code = json.code;
+      err.errors = json.errors;
+      throw err;
+    }
+    if (cacheKey) {
+      shortGetCache.set(cacheKey, { data: json, expiresAt: Date.now() + MICRO_CACHE_TTL_MS });
+      if (shortGetCache.size > 150) {
+        const oldestKey = shortGetCache.keys().next().value;
+        if (oldestKey) shortGetCache.delete(oldestKey);
+      }
+    }
+    return json;
   };
 
-  const url = `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`;
-  let response = await fetch(url, {
-    ...options,
-    headers,
-    credentials: 'include'
+  if (!cacheKey) return execute();
+
+  const promise = execute().finally(() => {
+    inFlightGets.delete(cacheKey);
   });
-
-  if (response.status === 401 && !options._retried && !path.includes('/auth/refresh') && !path.includes('/auth/login') && !path.includes('/auth/admin/login')) {
-    const newToken = await coordinateRefresh();
-    if (newToken) {
-      response = await fetch(url, {
-        ...options,
-        _retried: true,
-        headers: { ...headers, Authorization: `Bearer ${newToken}` },
-        credentials: 'include'
-      });
-    } else if (accessToken) {
-      clearStoredAuth();
-    }
-  }
-
-  if (options.rawResponse) {
-    if (!response.ok) {
-      throw new Error(`API Error: ${response.status}`);
-    }
-    return response;
-  }
-
-  const json = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const err = new Error(json.message || json.error || `API Error: ${response.status}`);
-    err.status = response.status;
-    err.code = json.code;
-    err.errors = json.errors;
-    throw err;
-  }
-  return json;
+  inFlightGets.set(cacheKey, promise);
+  return promise;
 }
 
 export const api = {

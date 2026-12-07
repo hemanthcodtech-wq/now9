@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ADMIN_TAB_TO_ROUTE, resolveAdminTabFromPath } from '../routes/routeConfig';
+import { ClientConstituencyIndex } from '../utils/dsaSearch';
 import { 
   ShieldCheck, 
   BarChart3, 
@@ -62,6 +63,8 @@ import { authService } from '../services/authService';
 import { adminService } from '../services/adminService';
 import { surveyService, pollService } from '../services/surveyService';
 import { constituencyService } from '../services/constituencyService';
+import { mediaService } from '../services/mediaService';
+import { publicService } from '../services/publicService';
 import { isYouTubeStreamUrl, getYouTubeEmbedUrl, getYouTubeThumbnailUrl } from '../utils/streamUtils';
 import { CONSTITUENCY_DATABASE, DEFAULT_DETECTED_LOCATION } from '../data/locationConstituencyData';
 import { SURVEY_QUESTIONS } from '../data/nowNineAppFlowData';
@@ -81,11 +84,14 @@ import {
 } from '../data/newsStore';
 import { 
   getPublishedHousemates, 
+  getBossFullState,
   addHousemate, 
   updateHousemate, 
   deleteHousemate, 
   resetHousemateVotes, 
-  subscribeHousemates 
+  subscribeHousemates,
+  subscribeBossState,
+  syncBossFromServer
 } from '../data/bossStore';
 import { 
   getCustomerActivities, 
@@ -102,6 +108,7 @@ import {
 import {
   getCommonTalksVideos,
   subscribeCommonTalksVideos,
+  syncCommonTalksFromServer,
   deleteCommonTalksVideo
 } from '../data/commonTalksStore';
 
@@ -160,6 +167,7 @@ export default function NowNineAdminDashboard({
   const [isSubmittingPoll, setIsSubmittingPoll] = useState(false);
   const [selectedPollAnalytics, setSelectedPollAnalytics] = useState(null);
   const [dbConstituencies, setDbConstituencies] = useState([]);
+  const [adminAuditLogs, setAdminAuditLogs] = useState([]);
   const [editingConstituency, setEditingConstituency] = useState(null);
   const [draftConstOptions, setDraftConstOptions] = useState([]);
   const [isSavingConstOptions, setIsSavingConstOptions] = useState(false);
@@ -187,7 +195,7 @@ export default function NowNineAdminDashboard({
     }
 
     try {
-      const [dashRes, usersRes, settingsRes, pulseRes, pollsRes, votesRes, responsesRes, constRes] = await Promise.allSettled([
+      const [dashRes, usersRes, settingsRes, pulseRes, pollsRes, votesRes, responsesRes, constRes, auditRes] = await Promise.allSettled([
         adminService.getDashboard(),
         adminService.listUsers({ limit: 50 }),
         adminService.getSettings(),
@@ -195,8 +203,13 @@ export default function NowNineAdminDashboard({
         adminService.listPolls({ limit: 50 }),
         adminService.listVotes({ limit: 50 }),
         adminService.listResponses({ limit: 50 }),
-        constituencyService.list({ limit: 350 })
+        constituencyService.list({ limit: 350 }),
+        adminService.listAuditLogs()
       ]);
+
+      if (auditRes.status === 'fulfilled' && Array.isArray(auditRes.value?.data)) {
+        setAdminAuditLogs(auditRes.value.data);
+      }
 
       if (constRes.status === 'fulfilled' && Array.isArray(constRes.value?.data)) {
         setDbConstituencies(constRes.value.data);
@@ -818,8 +831,8 @@ export default function NowNineAdminDashboard({
     }
   };
 
-  // 100% DYNAMIC REAL-TIME CONSTITUENCY COMPUTATION (ALL 294 AP & TS CONSTITUENCIES FROM MONGODB)
-  const ALL_CONSTITUENCIES_COMPUTED = (() => {
+  // 100% DYNAMIC REAL-TIME CONSTITUENCY COMPUTATION (MEMOIZED OVER 294 CONSTITUENCIES)
+  const ALL_CONSTITUENCIES_COMPUTED = useMemo(() => {
     const sourceMap = {};
     Object.values(ALL_CONSTITUENCIES).forEach((item) => {
       sourceMap[item.id] = item;
@@ -890,7 +903,12 @@ export default function NowNineAdminDashboard({
       };
     });
     return enrichedMap;
-  })();
+  }, [dbConstituencies, liveConstituencyVotes]);
+
+  const adminConstituencyIndex = useMemo(
+    () => new ClientConstituencyIndex(Object.values(ALL_CONSTITUENCIES_COMPUTED)),
+    [ALL_CONSTITUENCIES_COMPUTED]
+  );
 
   const activeConstituency =
     ALL_CONSTITUENCIES_COMPUTED[selectedConstituencyKey] ||
@@ -1085,20 +1103,70 @@ export default function NowNineAdminDashboard({
     };
   });
 
-  // Boss of House (Entertainment Contestants) Voting
-  const [bossContestants, setBossContestants] = useState(() => getPublishedHousemates());
+  // Boss of House (Bigg Boss Style Season Engine)
+  const [bossState, setBossState] = useState(() => getBossFullState());
+  const bossContestants = bossState.contestants || [];
+  const bossTasks = bossState.tasks || [];
+  const bossVideos = bossState.videos || [];
+  const bossWinner = bossState.winner || null;
+
   const [newHousemateName, setNewHousemateName] = useState('');
   const [newHousemateTelugu, setNewHousemateTelugu] = useState('');
   const [newHousemateRole, setNewHousemateRole] = useState('Actress / Actor');
   const [newHousemateStatus, setNewHousemateStatus] = useState('Nominated');
   const [newHousemateAvatar, setNewHousemateAvatar] = useState('🌟');
+  const [newHousemateImage, setNewHousemateImage] = useState('');
+  const [newHousemateBio, setNewHousemateBio] = useState('');
+
+  // Boss Tasks Builder State
+  const [newBossTaskTitle, setNewBossTaskTitle] = useState('');
+  const [newBossTaskDesc, setNewBossTaskDesc] = useState('');
+  const [newBossTaskType, setNewBossTaskType] = useState('CAPTAINCY');
+  const [newBossTaskPoints, setNewBossTaskPoints] = useState(25);
+  const [newBossTaskImmunity, setNewBossTaskImmunity] = useState(false);
+  const [newBossTaskCaptaincy, setNewBossTaskCaptaincy] = useState(true);
+  const [taskWinnerSelection, setTaskWinnerSelection] = useState({});
+
+  // Boss Video Stream Publisher State
+  const [newBossVidTitle, setNewBossVidTitle] = useState('');
+  const [newBossVidType, setNewBossVidType] = useState('EPISODE');
+  const [newBossVidUrl, setNewBossVidUrl] = useState('');
+  const [newBossVidLive, setNewBossVidLive] = useState(false);
+  const [isUploadingAsset, setIsUploadingAsset] = useState(false);
+
+  // Admin Video Catalog Publisher State
+  const [newAdminVidTitle, setNewAdminVidTitle] = useState('');
+  const [newAdminVidCategory, setNewAdminVidCategory] = useState('Public');
+  const [newAdminVidUrl, setNewAdminVidUrl] = useState('');
+  const [newAdminVidCaption, setNewAdminVidCaption] = useState('');
 
   useEffect(() => {
-    const unsub = subscribeHousemates((updatedList) => {
-      setBossContestants(updatedList);
+    const unsub = subscribeBossState((nextState) => {
+      setBossState(nextState);
     });
     return unsub;
   }, []);
+
+  const uploadAdminAsset = async (file, folder, resourceType, onSuccess) => {
+    if (!file) return;
+    setIsUploadingAsset(true);
+    try {
+      const uploaded = await mediaService.uploadFile(file, {
+        folder,
+        resourceType,
+        visibility: 'PUBLIC'
+      });
+      const url = uploaded?.url || uploaded?.objectKey || '';
+      if (url) {
+        onSuccess(url);
+        showToast('✅ Media uploaded to AWS S3!');
+      }
+    } catch (err) {
+      showToast(`⚠️ Upload failed: ${err.message || 'Check S3 config'}`);
+    } finally {
+      setIsUploadingAsset(false);
+    }
+  };
 
   const handleAddHousemate = (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -1111,33 +1179,158 @@ export default function NowNineAdminDashboard({
       teluguName: newHousemateTelugu.trim() || newHousemateName.trim(),
       role: newHousemateRole.trim() || 'Housemate',
       status: newHousemateStatus,
-      avatar: newHousemateAvatar
+      avatar: newHousemateAvatar,
+      imageUrl: newHousemateImage.trim(),
+      bio: newHousemateBio.trim()
     });
     if (created) {
-      setBossContestants(getPublishedHousemates());
       setNewHousemateName('');
       setNewHousemateTelugu('');
-      showToast(`✅ Housemate "${created.name}" published live to Boss of House voting!`);
+      setNewHousemateImage('');
+      setNewHousemateBio('');
+      showToast(`✅ Contestant "${created.name}" added to Boss of House!`);
     }
   };
 
   const handleToggleHousemateStatus = (id, currentStatus) => {
-    const nextStatus = currentStatus === 'Nominated' ? 'Safe' : (currentStatus === 'Safe' ? 'Danger Zone' : 'Nominated');
-    const updated = updateHousemate(id, { status: nextStatus });
-    setBossContestants(updated);
+    const order = ['Nominated', 'Danger Zone', 'Safe', 'Captain'];
+    const idx = order.indexOf(currentStatus);
+    const nextStatus = order[(idx + 1) % order.length];
+    updateHousemate(id, { status: nextStatus });
     showToast(`Status updated to "${nextStatus}"`);
   };
 
   const handleDeleteHousemate = (id, name) => {
-    const updated = deleteHousemate(id);
-    setBossContestants(updated);
+    deleteHousemate(id);
     showToast(`🗑️ Removed ${name} from housemates.`);
   };
 
   const handleResetHousemateTally = () => {
-    const reset = resetHousemateVotes();
-    setBossContestants(reset);
+    resetHousemateVotes();
     showToast('🔄 Elimination votes reset to 0 for the new voting week!');
+  };
+
+  const handleCreateBossTask = async (e) => {
+    e.preventDefault();
+    if (!newBossTaskTitle.trim()) {
+      showToast('⚠️ Please enter a task title.');
+      return;
+    }
+    try {
+      await publicService.createBossTask({
+        title: newBossTaskTitle.trim(),
+        description: newBossTaskDesc.trim(),
+        taskType: newBossTaskType,
+        pointsReward: Number(newBossTaskPoints) || 25,
+        grantsImmunity: newBossTaskImmunity,
+        grantsCaptaincy: newBossTaskCaptaincy
+      });
+      setNewBossTaskTitle('');
+      setNewBossTaskDesc('');
+      await syncBossFromServer();
+      showToast('🏆 House Task created and live on Boss of House!');
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Unable to create task'}`);
+    }
+  };
+
+  const handleCompleteBossTask = async (taskId) => {
+    const winnerId = taskWinnerSelection[taskId] || bossContestants.find((c) => c.status !== 'Eliminated')?.id;
+    if (!winnerId) {
+      showToast('⚠️ Select a winning contestant first.');
+      return;
+    }
+    try {
+      await publicService.completeBossTask(taskId, winnerId);
+      await syncBossFromServer();
+      showToast('🎉 Task completed & performance points awarded!');
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Unable to complete task'}`);
+    }
+  };
+
+  const handleDeleteBossTask = async (taskId) => {
+    try {
+      await publicService.deleteBossTask(taskId);
+      await syncBossFromServer();
+      showToast('🗑️ Task removed.');
+    } catch (err) {
+      showToast(`⚠️ ${err.message}`);
+    }
+  };
+
+  const handlePublishBossVideo = async (e) => {
+    e.preventDefault();
+    if (!newBossVidTitle.trim() || !newBossVidUrl.trim()) {
+      showToast('⚠️ Please enter video title and stream/video URL.');
+      return;
+    }
+    try {
+      const url = newBossVidUrl.trim();
+      await publicService.createBossVideo({
+        title: newBossVidTitle.trim(),
+        videoType: newBossVidType,
+        videoUrl: url,
+        thumbnailUrl: getYouTubeThumbnailUrl(url) || '/assets/news_debate_studio.jpg',
+        isLive: newBossVidLive
+      });
+      setNewBossVidTitle('');
+      setNewBossVidUrl('');
+      setNewBossVidLive(false);
+      await syncBossFromServer();
+      showToast('📺 Boss of House video published to citizen Highlights!');
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Unable to publish Boss video'}`);
+    }
+  };
+
+  const handleEliminateContestant = async (contestantId = undefined) => {
+    try {
+      const res = await publicService.eliminateBossContestant({ contestantId });
+      await syncBossFromServer();
+      showToast(`🚪 ${res?.message || 'Contestant eliminated based on votes & performance'}`);
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Unable to run elimination'}`);
+    }
+  };
+
+  const handleCrownWinner = async (contestantId = undefined) => {
+    try {
+      const res = await publicService.crownBossWinner({
+        contestantId,
+        title: 'Boss of House Champion 2026'
+      });
+      await syncBossFromServer();
+      showToast(res?.message || '👑 Boss of House Winner Crowned!');
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Unable to crown winner'}`);
+    }
+  };
+
+  const handlePublishAdminVideo = async (e) => {
+    e.preventDefault();
+    if (!newAdminVidTitle.trim() || !newAdminVidUrl.trim()) {
+      showToast('⚠️ Please provide a video title and upload/paste a video URL.');
+      return;
+    }
+    try {
+      const url = newAdminVidUrl.trim();
+      await publicService.createVideo({
+        title: newAdminVidTitle.trim(),
+        caption: newAdminVidCaption.trim() || newAdminVidTitle.trim(),
+        category: newAdminVidCategory,
+        videoUrl: url,
+        thumbnailUrl: getYouTubeThumbnailUrl(url) || '/assets/news_debate_studio.jpg'
+      });
+      setNewAdminVidTitle('');
+      setNewAdminVidUrl('');
+      setNewAdminVidCaption('');
+      await syncCommonTalksFromServer();
+      await loadAdminBackendData();
+      showToast('🎬 Video published live to Citizens!');
+    } catch (err) {
+      showToast(`⚠️ ${err.message || 'Unable to publish video'}`);
+    }
   };
 
 // Real-time auditStream managed via voteStore
@@ -1146,10 +1339,12 @@ export default function NowNineAdminDashboard({
   const [newsFeed, setNewsFeed] = useState(() => getPublishedNews());
   const [newNewsTitle, setNewNewsTitle] = useState('');
   const [newNewsContent, setNewNewsContent] = useState('');
+  const [newNewsImg, setNewNewsImg] = useState('');
   const [newNewsCategory, setNewNewsCategory] = useState('Mahabubnagar');
   const [isAddNewsQuickModalOpen, setIsAddNewsQuickModalOpen] = useState(false);
   const [quickNewsTitle, setQuickNewsTitle] = useState('');
   const [quickNewsContent, setQuickNewsContent] = useState('');
+  const [quickNewsImg, setQuickNewsImg] = useState('');
   const [quickNewsCategory, setQuickNewsCategory] = useState('Almasguda');
 
   const handleQuickNewsSubmit = (e) => {
@@ -1161,12 +1356,14 @@ export default function NowNineAdminDashboard({
     const published = publishNewsItem({
       title: quickNewsTitle.trim(),
       content: quickNewsContent.trim(),
+      img: quickNewsImg.trim(),
       category: quickNewsCategory.trim() || 'Almasguda'
     });
     if (published) {
       setNewsFeed(getPublishedNews());
       setQuickNewsTitle('');
       setQuickNewsContent('');
+      setQuickNewsImg('');
       setIsAddNewsQuickModalOpen(false);
       showToast('📰 Breaking News Alert published live to Citizen App!');
     }
@@ -1188,12 +1385,14 @@ export default function NowNineAdminDashboard({
     const published = publishNewsItem({
       title: newNewsTitle.trim(),
       content: newNewsContent.trim(),
+      img: newNewsImg.trim(),
       category: newNewsCategory
     });
     if (published) {
       setNewsFeed(getPublishedNews());
       setNewNewsTitle('');
       setNewNewsContent('');
+      setNewNewsImg('');
       showToast('📰 Breaking News Alert published live! Now visible on Citizen Mobile App.');
     }
   };
@@ -1304,16 +1503,11 @@ export default function NowNineAdminDashboard({
     }
   };
 
-  // Filtered constituencies list based on region and search query
-  const filteredConstituenciesList = Object.values(ALL_CONSTITUENCIES_COMPUTED).filter(c => {
-    if (regionFilter !== 'All' && c.state !== regionFilter) return false;
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase();
-    return (c.name || '').toLowerCase().includes(q) || 
-           (c.locality || '').toLowerCase().includes(q) || 
-           (c.district || '').toLowerCase().includes(q) ||
-           (c.code || '').toLowerCase().includes(q);
-  });
+  // DSA Trie + Inverted Index Constituency Search (O(|prefix| + k) lookup)
+  const filteredConstituenciesList = useMemo(
+    () => adminConstituencyIndex.search({ query: searchQuery, regionFilter }),
+    [adminConstituencyIndex, searchQuery, regionFilter]
+  );
 
   if (!adminUser) {
     return (
@@ -2311,6 +2505,38 @@ export default function NowNineAdminDashboard({
                   </div>
                 ))}
               </div>
+              {/* System Audit Logs Ledger */}
+              <div className="p-5 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3">
+                <div className="flex items-center justify-between pb-2 border-b border-[#1E1E28]">
+                  <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                    <span>Platform Audit Trail ({adminAuditLogs.length} Events)</span>
+                  </h3>
+                  <span className="text-[10px] text-gray-400 font-mono">Immutable Admin &amp; System Actions</span>
+                </div>
+                {adminAuditLogs.length === 0 ? (
+                  <p className="text-xs text-gray-400">No audit events recorded yet.</p>
+                ) : (
+                  <div className="space-y-2 max-h-60 overflow-y-auto">
+                    {adminAuditLogs.slice(0, 25).map((log) => (
+                      <div key={log._id} className="p-2.5 rounded-xl bg-[#12121A] border border-[#1E1E28] flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono text-[10px] font-bold mr-2">
+                            {log.action}
+                          </span>
+                          <span className="text-gray-300">{log.resourceType}</span>
+                          {log.actorId?.email && (
+                            <span className="text-gray-500 ml-2">by {log.actorId.email}</span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-gray-500 font-mono shrink-0">
+                          {log.createdAt ? new Date(log.createdAt).toLocaleString() : 'Logged'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -3042,10 +3268,77 @@ export default function NowNineAdminDashboard({
                 
                 <div className="flex items-center gap-2">
                   <span className="px-3 py-1.5 rounded-full bg-[#181824] text-gray-300 border border-white/10 text-xs font-bold">
-                    {recordedSessions.length} Videos Available
+                    {recordedSessions.length + commonTalksVideos.length} Videos Available
                   </span>
                 </div>
               </div>
+
+              {/* ADMIN VIDEO UPLOAD & PUBLISH FORM */}
+              <form onSubmit={handlePublishAdminVideo} className="p-5 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <Video className="w-4 h-4 text-amber-400" />
+                    <span>Upload Video (AWS S3) or Publish Stream Link</span>
+                  </h3>
+                  {isUploadingAsset && <span className="text-[11px] text-amber-300 animate-pulse font-bold">Uploading to S3...</span>}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    value={newAdminVidTitle}
+                    onChange={(e) => setNewAdminVidTitle(e.target.value)}
+                    placeholder="Video Title *"
+                    className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    required
+                  />
+                  <input
+                    type="url"
+                    value={newAdminVidUrl}
+                    onChange={(e) => setNewAdminVidUrl(e.target.value)}
+                    placeholder="Video / YouTube URL (or upload file ->)"
+                    className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 font-mono"
+                    required
+                  />
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={newAdminVidCategory}
+                      onChange={(e) => setNewAdminVidCategory(e.target.value)}
+                      className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-2.5 py-2 text-xs text-white outline-none cursor-pointer"
+                    >
+                      <option value="Public">Public</option>
+                      <option value="Farmers">Farmers</option>
+                      <option value="Students">Students</option>
+                      <option value="Civic">Civic</option>
+                      <option value="Politics">Politics</option>
+                    </select>
+                    <label className="px-3 py-2 rounded-xl bg-[#1C1C28] hover:bg-[#262636] border border-[#323246] text-amber-300 text-xs font-bold cursor-pointer shrink-0">
+                      <span>Upload MP4</span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) uploadAdminAsset(file, 'videos', 'VIDEO', setNewAdminVidUrl);
+                        }}
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-[#F9C942] hover:bg-[#F5C754] text-black font-extrabold text-xs cursor-pointer shrink-0"
+                    >
+                      Publish
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={newAdminVidCaption}
+                  onChange={(e) => setNewAdminVidCaption(e.target.value)}
+                  placeholder="Optional caption / description..."
+                  className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                />
+              </form>
 
               {/* RECORDED SESSIONS GRID */}
               <div className="p-5 rounded-2xl bg-[#0E0E14] border-2 border-[#20202E] space-y-4 shadow-xl">
@@ -3379,6 +3672,32 @@ export default function NowNineAdminDashboard({
                   className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 resize-none font-telugu"
                 />
 
+                {/* Cover Image Upload (S3) or Image URL */}
+                <div className="flex flex-col sm:flex-row items-center gap-2">
+                  <input
+                    type="url"
+                    value={newNewsImg}
+                    onChange={(e) => setNewNewsImg(e.target.value)}
+                    placeholder="News Image URL (or click Upload Image to store on AWS S3)..."
+                    className="flex-1 w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 font-mono"
+                  />
+                  <label className="px-4 py-2 rounded-xl bg-[#181824] hover:bg-[#222234] border border-[#2B2B3E] text-amber-300 text-xs font-bold cursor-pointer shrink-0">
+                    <span>{isUploadingAsset ? 'Uploading...' : '📷 Upload News Image'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) uploadAdminAsset(file, 'news', 'DOCUMENT', setNewNewsImg);
+                      }}
+                    />
+                  </label>
+                  {newNewsImg && (
+                    <img src={newNewsImg} alt="Preview" className="w-12 h-9 rounded-lg object-cover border border-amber-400/40 shrink-0" />
+                  )}
+                </div>
+
                 {/* 1-Click Quick Suggestions */}
                 <div className="flex items-center gap-1.5 flex-wrap pt-1">
                   <span className="text-[10px] text-gray-500 font-semibold mr-1">Quick Suggestions:</span>
@@ -3439,200 +3758,496 @@ export default function NowNineAdminDashboard({
             </div>
           )}
 
-          {/* VIEW 6: BOSS OF HOUSE VOTING */}
+          {/* VIEW 6: BOSS OF HOUSE SEASON COMMAND CENTER */}
           {activeTab === 'boss-house' && (
             <div className="space-y-6 animate-fadeIn">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200 gap-3">
                 <div>
                   <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
                     <Eye className="w-5 h-5 text-amber-600" />
-                    <span>Boss of House (Telugu) • Contestants & Elimination Voting</span>
+                    <span>Boss of House • Contestants, Tasks, Streams, Eliminations &amp; Winner</span>
                   </h2>
                   <p className="text-xs text-gray-600 mt-0.5">
-                    Enter housemate names, publish contestants live to the mobile voting screen, and monitor live tallies
+                    Select housemates, assign tasks &amp; award performance points, stream episode videos, eliminate by votes &amp; performance, and crown the Boss of House title winner.
                   </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-[10px] text-amber-900 font-mono px-2.5 py-1 rounded-full bg-amber-100 border border-amber-300 font-bold">
-                    {bossContestants.length} Housemates Live
+                    {bossContestants.filter((c) => c.status !== 'Eliminated').length} Active / {bossContestants.length} Total
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => handleEliminateContestant()}
+                    className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer transition-colors"
+                  >
+                    🚪 Eliminate Lowest Ranked
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCrownWinner()}
+                    className="px-3 py-1.5 rounded-xl bg-[#F9C942] hover:bg-[#F5C754] text-black text-xs font-black cursor-pointer transition-colors"
+                  >
+                    👑 Crown Season Winner
+                  </button>
                   <button
                     type="button"
                     onClick={handleResetHousemateTally}
                     className="px-3 py-1.5 rounded-xl bg-[#161622] border border-[#2B2B3E] text-amber-300 text-xs font-bold hover:bg-[#1E1E2E] cursor-pointer transition-colors"
                   >
-                    Reset Week Tally
+                    Reset Votes
                   </button>
                 </div>
               </div>
 
-              {/* Form to Enter Housemate Names and Publish */}
+              {/* WINNER TITLE BANNER */}
+              {bossWinner && (
+                <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-[#14141E] border-2 border-amber-400 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-xl">
+                  <div className="flex items-center gap-3">
+                    <div className="w-14 h-14 rounded-2xl bg-amber-400 text-black text-3xl flex items-center justify-center font-black shadow-lg overflow-hidden">
+                      {bossWinner.imageUrl ? (
+                        <img src={bossWinner.imageUrl} alt={bossWinner.name} className="w-full h-full object-cover" />
+                      ) : (
+                        bossWinner.avatar || '🏆'
+                      )}
+                    </div>
+                    <div>
+                      <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-black uppercase">
+                        🏆 {bossWinner.winnerTitle || 'Boss of House Champion 2026'}
+                      </span>
+                      <h3 className="text-lg font-black text-gray-900 mt-1">
+                        {bossWinner.name} ({bossWinner.teluguName || bossWinner.name})
+                      </h3>
+                      <p className="text-xs text-gray-700 font-semibold">
+                        {(bossWinner.votes || 0).toLocaleString()} Public Votes • {bossWinner.taskScore || 0} Task Pts • {bossWinner.tasksWon || 0} Tasks Won
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 1. ADD CONTESTANT FORM */}
               <form onSubmit={handleAddHousemate} className="p-5 rounded-2xl bg-[#0E0E14] border-2 border-[#20202E] space-y-4 shadow-xl">
                 <div className="flex items-center justify-between pb-2 border-b border-[#1E1E28]">
                   <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">
-                      👥
-                    </div>
+                    <div className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center font-bold">👥</div>
                     <div>
-                      <h3 className="text-sm font-extrabold text-white">Enter Housemate Details & Publish Names</h3>
-                      <p className="text-[11px] text-gray-400">Add housemates to appear in the citizen mobile app for live elimination voting</p>
+                      <h3 className="text-sm font-extrabold text-white">Select &amp; Add Housemate Contestant</h3>
+                      <p className="text-[11px] text-gray-400">Supports photo upload (AWS S3) and nomination/captaincy selection</p>
                     </div>
                   </div>
-                  <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    Syncs Live to Mobile Voting
-                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div>
-                    <label className="text-xs font-bold text-gray-300 block mb-1">
-                      Housemate Name (English) *
-                    </label>
+                    <label className="text-xs font-bold text-gray-300 block mb-1">Housemate Name *</label>
                     <input
                       type="text"
                       value={newHousemateName}
                       onChange={(e) => setNewHousemateName(e.target.value)}
-                      placeholder="e.g. Sivaji, Prerana, Harish..."
+                      placeholder="e.g. Sivaji, Prerana..."
                       className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
                     />
                   </div>
-
                   <div>
-                    <label className="text-xs font-bold text-gray-300 block mb-1">
-                      Telugu Name (తెలుగు పేరు)
-                    </label>
+                    <label className="text-xs font-bold text-gray-300 block mb-1">Telugu Name</label>
                     <input
                       type="text"
                       value={newHousemateTelugu}
                       onChange={(e) => setNewHousemateTelugu(e.target.value)}
-                      placeholder="ఉదా: శివాజీ, ప్రేరణ..."
+                      placeholder="ఉదా: శివాజీ..."
                       className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 font-telugu"
                     />
                   </div>
-
                   <div>
-                    <label className="text-xs font-bold text-gray-300 block mb-1">
-                      Profession / Role
-                    </label>
+                    <label className="text-xs font-bold text-gray-300 block mb-1">Profession / Role</label>
                     <input
                       type="text"
                       value={newHousemateRole}
                       onChange={(e) => setNewHousemateRole(e.target.value)}
-                      placeholder="e.g. Actress, Anchor, Singer..."
+                      placeholder="e.g. Actress, Anchor..."
                       className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
                     />
                   </div>
-
                   <div>
-                    <label className="text-xs font-bold text-gray-300 block mb-1">
-                      Nomination / Voting Status
-                    </label>
+                    <label className="text-xs font-bold text-gray-300 block mb-1">House Status</label>
                     <select
                       value={newHousemateStatus}
                       onChange={(e) => setNewHousemateStatus(e.target.value)}
                       className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 cursor-pointer"
                     >
-                      <option value="Nominated">Nominated (Voting Open 🗳️)</option>
-                      <option value="Danger Zone">Danger Zone (Bottom 2 🔥)</option>
-                      <option value="Safe">Safe (Not in Elimination ✅)</option>
-                      <option value="Captain">Captain of the House 👑</option>
+                      <option value="Nominated">Nominated (Voting Open)</option>
+                      <option value="Danger Zone">Danger Zone</option>
+                      <option value="Safe">Safe (Immune)</option>
+                      <option value="Captain">Captain of House</option>
                     </select>
                   </div>
                 </div>
 
-                {/* Emoji Avatar Selector & Publish Button */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-[#1C1C28]">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-gray-400 font-semibold">Avatar Badge:</span>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      {['🌟', '👑', '⚡', '🔥', '🌾', '🎭', '🎤', '💃', '🥊'].map((emoji) => (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() => setNewHousemateAvatar(emoji)}
-                          className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center transition-all cursor-pointer ${
-                            newHousemateAvatar === emoji 
-                              ? 'bg-amber-500/30 border border-amber-400 scale-110 shadow-md' 
-                              : 'bg-[#181824] border border-[#28283A] text-gray-300 hover:scale-105'
-                          }`}
-                        >
-                          {emoji}
-                        </button>
-                      ))}
-                    </div>
+                    <input
+                      type="url"
+                      value={newHousemateImage}
+                      onChange={(e) => setNewHousemateImage(e.target.value)}
+                      placeholder="Contestant Photo URL (optional or upload ->)"
+                      className="flex-1 bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none font-mono"
+                    />
+                    <label className="px-3 py-2 rounded-xl bg-[#181824] border border-[#2B2B3E] text-amber-300 text-xs font-bold cursor-pointer shrink-0">
+                      <span>📷 Upload Photo</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) uploadAdminAsset(file, 'boss-house', 'PROFILE', setNewHousemateImage);
+                        }}
+                      />
+                    </label>
                   </div>
+                  <input
+                    type="text"
+                    value={newHousemateBio}
+                    onChange={(e) => setNewHousemateBio(e.target.value)}
+                    placeholder="Short contestant bio / game strategy..."
+                    className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                  />
+                </div>
 
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-[#1C1C28]">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs text-gray-400 font-semibold mr-1">Badge:</span>
+                    {['🌟', '👑', '⚡', '🔥', '🌾', '🎭', '🎤', '💃', '🥊'].map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        onClick={() => setNewHousemateAvatar(emoji)}
+                        className={`w-7 h-7 rounded-lg text-sm flex items-center justify-center cursor-pointer ${
+                          newHousemateAvatar === emoji ? 'bg-amber-500/30 border border-amber-400' : 'bg-[#181824] border border-[#28283A]'
+                        }`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
                   <button
                     type="submit"
-                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs shadow-lg shadow-amber-500/25 cursor-pointer flex items-center justify-center gap-2 transition-all"
+                    className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-black font-extrabold text-xs cursor-pointer flex items-center justify-center gap-2"
                   >
                     <Plus className="w-4 h-4 text-black stroke-[3]" />
-                    <span>Publish Housemate Live</span>
+                    <span>Add Contestant Live</span>
                   </button>
                 </div>
               </form>
 
-              {/* Published Housemates Directory & Standings */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-extrabold text-sm text-white">Live Housemates Roster & Elimination Votes</h3>
-                  <span className="text-xs text-gray-400">Click any status badge to quickly toggle Safe/Nominated</span>
-                </div>
+              {/* 2. TASKS & STREAMING VIDEOS BUILDERS */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* CREATE WEEKLY TASK */}
+                <form onSubmit={handleCreateBossTask} className="p-5 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3">
+                  <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <span>🏆 Create House Task &amp; Performance Challenge</span>
+                  </h3>
+                  <input
+                    type="text"
+                    value={newBossTaskTitle}
+                    onChange={(e) => setNewBossTaskTitle(e.target.value)}
+                    placeholder="Task Title (e.g. Weekend Captaincy Endurance Task) *"
+                    className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    required
+                  />
+                  <textarea
+                    rows={2}
+                    value={newBossTaskDesc}
+                    onChange={(e) => setNewBossTaskDesc(e.target.value)}
+                    placeholder="Task rules & performance criteria..."
+                    className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none resize-none"
+                  />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select
+                      value={newBossTaskType}
+                      onChange={(e) => setNewBossTaskType(e.target.value)}
+                      className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    >
+                      <option value="CAPTAINCY">Captaincy Task</option>
+                      <option value="IMMUNITY">Immunity Task</option>
+                      <option value="LUXURY_BUDGET">Luxury Budget Task</option>
+                      <option value="NOMINATION">Nomination Task</option>
+                      <option value="FINALE">Ticket to Finale</option>
+                      <option value="DAILY">Daily Task</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={newBossTaskPoints}
+                      onChange={(e) => setNewBossTaskPoints(e.target.value)}
+                      placeholder="Points Reward"
+                      className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs text-gray-300">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={newBossTaskCaptaincy} onChange={(e) => setNewBossTaskCaptaincy(e.target.checked)} className="accent-amber-400" />
+                      <span>Winner becomes Captain</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={newBossTaskImmunity} onChange={(e) => setNewBossTaskImmunity(e.target.checked)} className="accent-emerald-400" />
+                      <span>Grants Safe Immunity</span>
+                    </label>
+                  </div>
+                  <button type="submit" className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-black font-extrabold text-xs cursor-pointer">
+                    + Publish House Task
+                  </button>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {bossContestants.map((c) => (
-                    <div key={c.id} className="p-4 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3 hover:border-amber-500/30 transition-all">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-3xl p-1.5 rounded-xl bg-[#14141E] border border-[#242436]">{c.avatar}</span>
+                  {/* Active & Completed Tasks List */}
+                  <div className="space-y-2 pt-2 border-t border-[#1E1E28] max-h-60 overflow-y-auto">
+                    {bossTasks.map((t) => (
+                      <div key={t.id || t._id} className="p-3 rounded-xl bg-[#12121A] border border-[#1E1E2C] space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
                           <div>
-                            <h3 className="font-extrabold text-sm text-white">{c.name}</h3>
-                            <span className="text-[10px] text-gray-400 font-telugu block">{c.teluguName || c.name} • {c.role}</span>
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-black mr-1.5">{t.taskType}</span>
+                            <span className="font-bold text-white">{t.title}</span>
                           </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleToggleHousemateStatus(c.id, c.status)}
-                            className={`px-2 py-0.5 rounded-full text-[9px] font-black cursor-pointer transition-all ${
-                              c.status === 'Safe' 
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40' 
-                                : (c.status === 'Danger Zone' 
-                                  ? 'bg-rose-500/20 text-rose-300 border border-rose-400/40' 
-                                  : 'bg-red-500/20 text-red-300 border border-red-400/40')
-                            }`}
-                            title="Click to toggle nomination status"
+                            onClick={() => handleDeleteBossTask(t.id || t._id)}
+                            className="text-gray-500 hover:text-red-400 cursor-pointer"
                           >
-                            {c.status}
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                        </div>
+                        {t.status === 'COMPLETED' ? (
+                          <span className="text-[11px] text-emerald-400 font-bold block">
+                            ✓ Won by {t.winnerName} (+{t.pointsReward} performance pts)
+                          </span>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={taskWinnerSelection[t.id || t._id] || bossContestants.find((c) => c.status !== 'Eliminated')?.id || ''}
+                              onChange={(e) =>
+                                setTaskWinnerSelection((prev) => ({ ...prev, [t.id || t._id]: e.target.value }))
+                              }
+                              className="flex-1 bg-[#181824] border border-[#2B2B3E] rounded-lg px-2 py-1 text-[11px] text-white"
+                            >
+                              {bossContestants
+                                .filter((c) => c.status !== 'Eliminated')
+                                .map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name} ({c.status})
+                                  </option>
+                                ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => handleCompleteBossTask(t.id || t._id)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500 text-black font-extrabold text-[11px] cursor-pointer shrink-0"
+                            >
+                              Award Winner
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </form>
 
+                {/* STREAM & HIGHLIGHT VIDEOS PUBLISHER */}
+                <form onSubmit={handlePublishBossVideo} className="p-5 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3">
+                  <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
+                    <span>🎬 Stream House Videos &amp; Episode Highlights</span>
+                  </h3>
+                  <input
+                    type="text"
+                    value={newBossVidTitle}
+                    onChange={(e) => setNewBossVidTitle(e.target.value)}
+                    placeholder="Episode / Task Clip Title *"
+                    className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                    required
+                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="url"
+                      value={newBossVidUrl}
+                      onChange={(e) => setNewBossVidUrl(e.target.value)}
+                      placeholder="YouTube Live / Watch URL or S3 Video URL *"
+                      className="flex-1 bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none font-mono"
+                      required
+                    />
+                    <label className="px-3 py-2 rounded-xl bg-[#181824] border border-[#2B2B3E] text-amber-300 text-xs font-bold cursor-pointer shrink-0">
+                      <span>Upload MP4</span>
+                      <input
+                        type="file"
+                        accept="video/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) uploadAdminAsset(file, 'boss-videos', 'VIDEO', setNewBossVidUrl);
+                        }}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      value={newBossVidType}
+                      onChange={(e) => setNewBossVidType(e.target.value)}
+                      className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    >
+                      <option value="LIVE_STREAM">24/7 Live Feed</option>
+                      <option value="EPISODE">Full Episode</option>
+                      <option value="TASK_CLIP">Task Highlight</option>
+                      <option value="ELIMINATION">Elimination Episode</option>
+                      <option value="PROMO">Weekend Promo</option>
+                    </select>
+                    <label className="flex items-center gap-1.5 text-xs text-red-300 font-bold cursor-pointer">
+                      <input type="checkbox" checked={newBossVidLive} onChange={(e) => setNewBossVidLive(e.target.checked)} className="accent-red-500" />
+                      <span>Mark as LIVE Feed</span>
+                    </label>
+                    <button type="submit" className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-extrabold text-xs cursor-pointer">
+                      Publish Video
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 pt-2 border-t border-[#1E1E28] max-h-60 overflow-y-auto">
+                    {bossVideos.map((v) => (
+                      <div key={v.id || v._id} className="p-2.5 rounded-xl bg-[#12121A] border border-[#1E1E2C] flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            {v.isLive && <span className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[9px] font-black">LIVE</span>}
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold">{v.videoType}</span>
+                            <span className="font-bold text-white truncate">{v.title}</span>
+                          </div>
+                          <span className="text-[10px] text-gray-400 font-mono truncate block mt-0.5">{v.videoUrl}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => handleDeleteHousemate(c.id, c.name)}
-                            className="p-1 rounded-lg text-gray-500 hover:text-red-400 hover:bg-white/5 cursor-pointer"
-                            title="Remove housemate"
+                            onClick={() => setPreviewRecordedModal({ title: v.title, host: 'Boss of House', constituency: v.videoType, duration: v.duration, views: `${v.views || 0} views`, videoUrl: v.videoUrl })}
+                            className="px-2 py-1 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold cursor-pointer"
+                          >
+                            Watch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await publicService.deleteBossVideo(v.id || v._id);
+                              await syncBossFromServer();
+                            }}
+                            className="p-1 text-gray-400 hover:text-red-400 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </div>
+                    ))}
+                  </div>
+                </form>
+              </div>
 
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-gray-400">{(c.votes || 0).toLocaleString()} votes</span>
-                          <span className="text-amber-400 font-bold">{c.percent || 0}%</span>
+              {/* 3. HOUSEMATES PERFORMANCE & ELIMINATION LEADERBOARD */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-extrabold text-sm text-gray-900">Live Housemates Performance, Votes &amp; Eliminations</h3>
+                  <span className="text-xs text-gray-600">Rank reflects Public Votes + Task Performance</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {[...bossContestants]
+                    .sort((a, b) => (b.performanceScore || b.votes || 0) - (a.performanceScore || a.votes || 0))
+                    .map((c) => (
+                      <div
+                        key={c.id}
+                        className={`p-4 rounded-2xl bg-[#0E0E14] border space-y-3 transition-all ${
+                          c.isWinner
+                            ? 'border-amber-400 ring-1 ring-amber-400'
+                            : c.status === 'Eliminated'
+                              ? 'border-red-900/50 opacity-65'
+                              : 'border-[#222232] hover:border-amber-500/30'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-11 h-11 rounded-xl bg-[#14141E] border border-[#242436] flex items-center justify-center text-2xl overflow-hidden shrink-0">
+                              {c.imageUrl ? <img src={c.imageUrl} alt={c.name} className="w-full h-full object-cover" /> : c.avatar}
+                            </div>
+                            <div className="min-w-0">
+                              <h3 className="font-extrabold text-sm text-white truncate">{c.name}</h3>
+                              <span className="text-[10px] text-gray-400 font-telugu block truncate">{c.teluguName || c.name} • {c.role}</span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleToggleHousemateStatus(c.id, c.status)}
+                              className={`px-2 py-0.5 rounded-full text-[9px] font-black cursor-pointer ${
+                                c.status === 'Winner'
+                                  ? 'bg-amber-400 text-black'
+                                  : c.status === 'Captain'
+                                    ? 'bg-purple-500/20 text-purple-300 border border-purple-400/40'
+                                    : c.status === 'Safe'
+                                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                                      : c.status === 'Eliminated'
+                                        ? 'bg-gray-600/30 text-gray-300 border border-gray-500/40'
+                                        : 'bg-red-500/20 text-red-300 border border-red-400/40'
+                              }`}
+                            >
+                              {c.status}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteHousemate(c.id, c.name)}
+                              className="p-1 text-gray-500 hover:text-red-400 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
-                        <div className="h-2 bg-[#1C1C28] rounded-full overflow-hidden">
-                          <div 
-                            className="h-full bg-gradient-to-r from-amber-500 to-yellow-400 rounded-full transition-all duration-500" 
-                            style={{ width: `${c.percent || 0}%` }}
-                          ></div>
+
+                        <div className="grid grid-cols-3 gap-1.5 text-center bg-[#12121A] p-2 rounded-xl border border-[#1E1E28]">
+                          <div>
+                            <span className="text-[9px] text-gray-400 block">Public Votes</span>
+                            <span className="text-xs font-mono font-black text-white">{(c.votes || 0).toLocaleString()}</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] text-gray-400 block">Task Score</span>
+                            <span className="text-xs font-mono font-black text-emerald-400">{c.taskScore || 0} pts</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] text-gray-400 block">Rank Index</span>
+                            <span className="text-xs font-mono font-black text-amber-400">{c.performanceScore || 0}</span>
+                          </div>
                         </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs font-mono">
+                            <span className="text-gray-400">Vote Share</span>
+                            <span className="text-amber-400 font-bold">{c.percent || 0}%</span>
+                          </div>
+                          <div className="h-2 bg-[#1C1C28] rounded-full overflow-hidden">
+                            <div className="h-full bg-gradient-to-r from-amber-500 to-yellow-400 rounded-full" style={{ width: `${c.percent || 0}%` }} />
+                          </div>
+                        </div>
+
+                        {c.status !== 'Eliminated' && (
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleCrownWinner(c.id)}
+                              className="flex-1 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/30 text-[10px] font-bold cursor-pointer"
+                            >
+                              👑 Crown Winner
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleEliminateContestant(c.id)}
+                              className="flex-1 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 text-[10px] font-bold cursor-pointer"
+                            >
+                              🚪 Eliminate
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    ))}
                 </div>
               </div>
             </div>
@@ -3767,6 +4382,33 @@ export default function NowNineAdminDashboard({
                   placeholder="Full details shown when citizens tap Read Full Story..."
                   className="w-full bg-gray-50 border border-gray-200 focus:border-amber-400 rounded-xl p-3 text-xs text-gray-900 outline-none resize-none"
                 />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">
+                  News Cover Image URL / Upload (S3)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={quickNewsImg}
+                    onChange={(e) => setQuickNewsImg(e.target.value)}
+                    placeholder="Image URL (or Upload ->)"
+                    className="flex-1 bg-gray-50 border border-gray-200 focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-gray-900 outline-none font-mono"
+                  />
+                  <label className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold cursor-pointer shrink-0">
+                    <span>{isUploadingAsset ? 'Uploading...' : '📷 Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) uploadAdminAsset(file, 'news', 'DOCUMENT', setQuickNewsImg);
+                      }}
+                    />
+                  </label>
+                </div>
               </div>
 
               <div>

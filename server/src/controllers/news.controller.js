@@ -7,6 +7,7 @@ import { buildSafeRegex, parsePagination } from '../utils/pagination.js';
 import { NotFoundError } from '../utils/ApiError.js';
 import { emitSocketEvent } from '../sockets/index.js';
 import { recordAuditLog } from '../services/audit.service.js';
+import { cacheStore } from '../config/redis.js';
 
 export const createNewsSchema = {
   body: z.object({
@@ -68,6 +69,7 @@ export const createNews = asyncHandler(async (req, res) => {
     createdBy: req.user._id
   });
 
+  await Promise.all([cacheStore.del('public:home'), cacheStore.clearPrefix('admin:dashboard:')]);
   emitSocketEvent('public', 'news:published', item);
   await recordAuditLog({
     actorId: req.user._id,
@@ -106,6 +108,7 @@ export const markNewsRead = asyncHandler(async (req, res) => {
 export const deleteNews = asyncHandler(async (req, res) => {
   const item = await NewsItem.findByIdAndDelete(req.params.id);
   if (!item) throw new NotFoundError('News item not found');
+  await Promise.all([cacheStore.del('public:home'), cacheStore.clearPrefix('admin:dashboard:')]);
   await recordAuditLog({
     actorId: req.user._id,
     actorRole: req.user.role,

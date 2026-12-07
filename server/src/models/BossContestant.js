@@ -25,7 +25,7 @@ const bossContestantSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['Safe', 'Nominated', 'Danger Zone', 'Captain', 'Eliminated'],
+      enum: ['Safe', 'Nominated', 'Danger Zone', 'Captain', 'Eliminated', 'Winner'],
       default: 'Nominated',
       index: true
     },
@@ -33,7 +33,27 @@ const bossContestantSchema = new mongoose.Schema(
       type: String,
       default: '🌟'
     },
+    imageUrl: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    bio: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     votes: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    taskScore: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    tasksWon: {
       type: Number,
       default: 0,
       min: 0
@@ -42,6 +62,28 @@ const bossContestantSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
       index: true
+    },
+    eliminatedWeek: {
+      type: Number,
+      default: null
+    },
+    eliminatedAt: {
+      type: Date,
+      default: null
+    },
+    isWinner: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
+    winnerTitle: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    crownedAt: {
+      type: Date,
+      default: null
     },
     season: {
       type: String,

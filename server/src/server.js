@@ -6,12 +6,14 @@ import { verifyMailConnection } from './config/mail.js';
 import { logger } from './config/logger.js';
 import { createApp } from './app.js';
 import { initSockets } from './sockets/index.js';
+import { ensureBootstrapData } from './services/bootstrap.service.js';
 
 let server;
 
 async function startServer() {
   try {
     await connectDatabase();
+    await ensureBootstrapData();
     await initCache();
     verifyMailConnection().catch(() => {});
 

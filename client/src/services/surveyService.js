@@ -30,6 +30,8 @@ export const pollService = {
   getResults: (pollId) => api.get(`/polls/${pollId}/results`),
   getAnalytics: (pollId) => api.get(`/polls/${pollId}/analytics`),
   castBallot: (payload) => api.post('/ballots', payload),
+  getMyBallot: (constituencyKey) =>
+    api.get(`/ballots/my-vote${constituencyKey ? `?constituencyKey=${encodeURIComponent(constituencyKey)}` : ''}`),
   getBallotStandings: () => api.get('/ballots/standings'),
   resetBallots: () => api.post('/ballots/reset', {})
 };

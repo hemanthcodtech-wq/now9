@@ -18,6 +18,9 @@ const FOLDER_PREFIX_MAP = {
   banners: 'now9/banners',
   branding: 'now9/branding',
   videos: 'now9/videos',
+  'boss-videos': 'now9/videos',
+  'boss-house': 'now9/boss-house',
+  news: 'now9/news',
   'common-talks': 'now9/videos',
   documents: 'now9/documents',
   reports: 'now9/reports'

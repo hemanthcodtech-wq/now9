@@ -8,6 +8,8 @@ import { buildSafeRegex, parsePagination } from '../utils/pagination.js';
 import { NotFoundError } from '../utils/ApiError.js';
 import { recordAuditLog } from '../services/audit.service.js';
 import { emitSocketEvent } from '../sockets/index.js';
+import { cacheStore } from '../config/redis.js';
+import { ConstituencySearchIndex } from '../utils/dsaSearch.js';
 
 const optionSchema = z.object({
   id: z.string().trim().min(1).max(60),
@@ -65,9 +67,21 @@ export async function ensureConstituenciesSeeded() {
   if (existingCount > 0) return;
   try {
     await Constituency.insertMany(ALL_AP_TELANGANA_CONSTITUENCIES, { ordered: false });
+    await cacheStore.del('constituencies:index');
   } catch {
     // Ignore duplicate key races under concurrent requests
   }
+}
+
+async function getConstituencySearchIndex() {
+  return cacheStore.coalesce('constituencies:index', 300, async () => {
+    await ensureConstituenciesSeeded();
+    const docs = await Constituency.find({ isActive: true })
+      .sort({ state: 1, assemblyNumber: 1 })
+      .select('-__v')
+      .lean();
+    return new ConstituencySearchIndex(docs);
+  });
 }
 
 export const listConstituencies = asyncHandler(async (req, res) => {
@@ -76,10 +90,24 @@ export const listConstituencies = asyncHandler(async (req, res) => {
   const page = Math.max(parseInt(req.query.page || '1', 10), 1);
   const skip = (page - 1) * limit;
 
-  const filter = {};
   if (req.query.includeInactive !== 'true') {
-    filter.isActive = true;
+    const index = await getConstituencySearchIndex();
+    const matched = index.query({
+      state: req.query.state,
+      district: req.query.district,
+      search: req.query.search
+    });
+    const paged = matched.slice(skip, skip + limit);
+    return sendPaginated(res, {
+      message: 'Constituencies fetched',
+      data: paged,
+      page,
+      limit,
+      total: matched.length
+    });
   }
+
+  const filter = {};
   if (req.query.state && req.query.state !== 'All') {
     filter.state = req.query.state;
   }
@@ -104,6 +132,7 @@ export const listConstituencies = asyncHandler(async (req, res) => {
       .sort({ state: 1, assemblyNumber: 1 })
       .skip(skip)
       .limit(limit)
+      .select('-__v')
       .lean(),
     Constituency.countDocuments(filter)
   ]);
@@ -118,14 +147,20 @@ export const listConstituencies = asyncHandler(async (req, res) => {
 });
 
 export const getConstituency = asyncHandler(async (req, res) => {
-  await ensureConstituenciesSeeded();
+  const index = await getConstituencySearchIndex();
   const rawKey = decodeURIComponent(req.params.key).trim();
+  const cachedMatch = index.getByKeyOrCode(rawKey);
+  if (cachedMatch) {
+    return sendSuccess(res, { data: cachedMatch });
+  }
+
   const lowerKey = rawKey.toLowerCase();
   const upperCode = rawKey.toUpperCase();
-
   const item = await Constituency.findOne({
     $or: [{ constituencyKey: lowerKey }, { code: upperCode }]
-  }).lean();
+  })
+    .select('-__v')
+    .lean();
 
   if (!item) throw new NotFoundError('Constituency not found');
   return sendSuccess(res, { data: item });
@@ -147,6 +182,8 @@ export const createConstituency = asyncHandler(async (req, res) => {
     adminCustomized: Boolean(payload.options),
     updatedBy: req.user._id
   });
+
+  await cacheStore.del('constituencies:index');
 
   await recordAuditLog({
     actorId: req.user._id,
@@ -170,6 +207,7 @@ export const updateConstituency = asyncHandler(async (req, res) => {
 
   Object.assign(item, req.body, { updatedBy: req.user._id });
   await item.save();
+  await cacheStore.del('constituencies:index');
 
   await recordAuditLog({
     actorId: req.user._id,
@@ -209,6 +247,7 @@ export const updateConstituencyOptions = asyncHandler(async (req, res) => {
   item.adminCustomized = true;
   item.updatedBy = req.user._id;
   await item.save();
+  await cacheStore.del('constituencies:index');
 
   await recordAuditLog({
     actorId: req.user._id,
@@ -243,6 +282,7 @@ export const resetConstituencyOptions = asyncHandler(async (req, res) => {
   item.adminCustomized = false;
   item.updatedBy = req.user._id;
   await item.save();
+  await cacheStore.del('constituencies:index');
 
   emitSocketEvent('public', 'constituency:options_updated', {
     constituencyKey: item.constituencyKey,

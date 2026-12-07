@@ -4,6 +4,7 @@ import { recordCustomerActivity } from './customerActivityStore';
 import { publicService } from '../services/publicService';
 
 export const BOSS_STORAGE_KEY = 'now9_boss_housemates_v1';
+export const BOSS_STATE_KEY = 'now9_boss_full_state_v1';
 export const BOSS_EVENT = 'now9_boss_housemates_updated';
 
 export const INITIAL_HOUSEMATES = [
@@ -34,14 +35,44 @@ export function getPublishedHousemates() {
   }
 }
 
-function saveCacheAndNotify(list, type = 'synced') {
+export function getBossFullState() {
+  if (typeof window === 'undefined') {
+    return { contestants: INITIAL_HOUSEMATES, tasks: [], videos: [], winner: null, seasonStats: {} };
+  }
   try {
+    const raw = localStorage.getItem(BOSS_STATE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.contestants)) return parsed;
+    }
+  } catch {}
+  return { contestants: getPublishedHousemates(), tasks: [], videos: [], winner: null, seasonStats: {} };
+}
+
+function saveStateAndNotify(payload, type = 'synced') {
+  try {
+    const list = payload?.contestants || [];
     localStorage.setItem(BOSS_STORAGE_KEY, JSON.stringify(list));
-    window.dispatchEvent(new CustomEvent(BOSS_EVENT, { detail: { type, list } }));
+    localStorage.setItem(
+      BOSS_STATE_KEY,
+      JSON.stringify({
+        contestants: list,
+        tasks: payload?.tasks || [],
+        videos: payload?.videos || [],
+        winner: payload?.winner || null,
+        seasonStats: payload?.seasonStats || {}
+      })
+    );
+    window.dispatchEvent(new CustomEvent(BOSS_EVENT, { detail: { type, list, state: payload } }));
   } catch {}
 }
 
-export function addHousemate({ name, teluguName = '', role = 'Contestant', status = 'Nominated', avatar = '🌟' }) {
+function saveCacheAndNotify(list, type = 'synced') {
+  const prev = getBossFullState();
+  saveStateAndNotify({ ...prev, contestants: list }, type);
+}
+
+export function addHousemate({ name, teluguName = '', role = 'Contestant', status = 'Nominated', avatar = '🌟', imageUrl = '', bio = '' }) {
   if (typeof window === 'undefined') return null;
   const current = getPublishedHousemates();
   const isNominated = status === 'Nominated' || status === 'Danger Zone';
@@ -53,7 +84,11 @@ export function addHousemate({ name, teluguName = '', role = 'Contestant', statu
     role: role.trim() || 'Housemate',
     status: status || 'Nominated',
     avatar: avatar || '🌟',
+    imageUrl: imageUrl || '',
+    bio: bio || '',
     votes: 0,
+    taskScore: 0,
+    tasksWon: 0,
     percent: 0,
     isNominated
   };
@@ -63,7 +98,7 @@ export function addHousemate({ name, teluguName = '', role = 'Contestant', statu
   publicService
     .addBossContestant(newHousemate)
     .then((res) => {
-      if (res?.data?.contestants) saveCacheAndNotify(res.data.contestants, 'synced');
+      if (res?.data?.contestants) saveStateAndNotify(res.data, 'synced');
     })
     .catch((err) => console.warn('[BossStore] Backend add failed:', err.message));
 
@@ -107,8 +142,50 @@ export function deleteHousemate(id) {
   return updated;
 }
 
+export const BOSS_VOTED_TODAY_KEY = 'now9_boss_voted_today_v1';
+
+function todayVoteDay() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function getMyBossVoteToday() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(BOSS_VOTED_TODAY_KEY) || 'null');
+    if (parsed && parsed.date === todayVoteDay() && parsed.contestantId) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMyBossVoteToday(contestantId, contestantName = '') {
+  if (typeof window === 'undefined' || !contestantId) return null;
+  const entry = { date: todayVoteDay(), contestantId: String(contestantId), contestantName };
+  try {
+    localStorage.setItem(BOSS_VOTED_TODAY_KEY, JSON.stringify(entry));
+  } catch {}
+  return entry;
+}
+
+export async function syncMyBossVoteFromServer() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const res = await publicService.getMyBossVote();
+    if (res?.data?.voted && res.data.vote?.contestantId) {
+      return saveMyBossVoteToday(res.data.vote.contestantId, res.data.vote.contestantName || '');
+    }
+  } catch {}
+  return getMyBossVoteToday();
+}
+
 export function resetHousemateVotes() {
   if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(BOSS_VOTED_TODAY_KEY);
+  } catch {}
   const resetList = getPublishedHousemates().map((h) => ({ ...h, votes: 0, percent: 0 }));
   saveCacheAndNotify(resetList, 'reset');
 
@@ -122,8 +199,13 @@ export function resetHousemateVotes() {
 }
 
 export function voteForHousemate(id) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined') return { alreadyVoted: false };
   const current = getPublishedHousemates();
+  const existingVote = getMyBossVoteToday();
+  if (existingVote) {
+    return { alreadyVoted: true, vote: existingVote, contestants: current };
+  }
+
   let votedPerson = null;
   const updated = recalculatePercentages(
     current.map((h) => {
@@ -134,6 +216,9 @@ export function voteForHousemate(id) {
       return h;
     })
   );
+  if (votedPerson) {
+    saveMyBossVoteToday(votedPerson.id, votedPerson.name);
+  }
   saveCacheAndNotify(updated, 'voted');
 
   if (votedPerson) {
@@ -151,26 +236,46 @@ export function voteForHousemate(id) {
   publicService
     .voteBossContestant(id)
     .then((res) => {
-      if (res?.data?.contestants) saveCacheAndNotify(res.data.contestants, 'synced');
+      if (res?.data?.contestants) saveStateAndNotify(res.data, 'synced');
     })
-    .catch((err) => console.warn('[BossStore] Backend vote sync failed:', err.message));
+    .catch((err) => {
+      console.warn('[BossStore] Backend vote sync failed:', err.message);
+      if (err?.status === 409) {
+        syncBossFromServer();
+        syncMyBossVoteFromServer();
+      }
+    });
 
-  return updated;
+  return { alreadyVoted: false, vote: getMyBossVoteToday(), contestants: updated };
 }
 
 export async function syncBossFromServer() {
   if (typeof window === 'undefined') return null;
   try {
-    const res = await publicService.listBossContestants();
-    const list = res?.data?.contestants || res?.contestants;
-    if (res?.success && Array.isArray(list) && list.length > 0) {
-      saveCacheAndNotify(list, 'synced');
-      return list;
+    const res = await publicService.getBossState();
+    const payload = res?.data;
+    if (res?.success && payload && Array.isArray(payload.contestants)) {
+      saveStateAndNotify(payload, 'synced');
+      return payload;
     }
   } catch (err) {
     console.warn('[BossStore] Server sync failed:', err.message);
   }
   return null;
+}
+
+export function subscribeBossState(callback) {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => callback(getBossFullState());
+  window.addEventListener(BOSS_EVENT, handler);
+  window.addEventListener('storage', handler);
+  syncBossFromServer();
+  const pollTimer = setInterval(syncBossFromServer, 12000);
+  return () => {
+    clearInterval(pollTimer);
+    window.removeEventListener(BOSS_EVENT, handler);
+    window.removeEventListener('storage', handler);
+  };
 }
 
 export function subscribeHousemates(callback) {

@@ -4,6 +4,7 @@ import { createApp } from '../../src/app.js';
 import { connectTestDb, clearTestDb, disconnectTestDb } from '../fixtures/testDb.js';
 import { User } from '../../src/models/User.js';
 import { ROLES, ACCOUNT_STATUS } from '../../src/constants/roles.js';
+import { ensureBootstrapData } from '../../src/services/bootstrap.service.js';
 
 let app;
 let adminToken;
@@ -201,15 +202,183 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
     expect(getRes.status).toBe(200);
     expect(getRes.body.data.options[0].name).toBe('Clean Drinking Water');
 
-    const ballotRes = await request(app).post('/api/v1/ballots').send({
-      constituencyKey: 'kaikaluru',
-      constituency: 'Kaikaluru Assembly Constituency',
-      locality: 'Pedalanka, Kalidindi',
-      state: 'Andhra Pradesh',
-      partyCode: 'custom_water',
-      partyName: 'Clean Drinking Water'
-    });
+    const ballotRes = await request(app)
+      .post('/api/v1/ballots')
+      .set('X-Device-Id', 'voter-device-kaikaluru')
+      .send({
+        constituencyKey: 'kaikaluru',
+        constituency: 'Kaikaluru Assembly Constituency',
+        locality: 'Pedalanka, Kalidindi',
+        state: 'Andhra Pradesh',
+        partyCode: 'custom_water',
+        partyName: 'Clean Drinking Water'
+      });
     expect(ballotRes.status).toBe(201);
     expect(ballotRes.body.data.standings.constituencyVotes.kaikaluru.parties.custom_water).toBe(1);
+
+    // Attempting to change vote in the same constituency must be rejected with 409
+    const changeBallotRes = await request(app)
+      .post('/api/v1/ballots')
+      .set('X-Device-Id', 'voter-device-kaikaluru')
+      .send({
+        constituencyKey: 'kaikaluru',
+        constituency: 'Kaikaluru Assembly Constituency',
+        partyCode: 'custom_roads',
+        partyName: 'Drainage & Roads'
+      });
+    expect(changeBallotRes.status).toBe(409);
+
+    const myBallotRes = await request(app)
+      .get('/api/v1/ballots/my-vote?constituencyKey=kaikaluru')
+      .set('X-Device-Id', 'voter-device-kaikaluru');
+    expect(myBallotRes.status).toBe(200);
+    expect(myBallotRes.body.data.voted).toBe(true);
+    expect(myBallotRes.body.data.ballot.partyCode).toBe('custom_water');
+  });
+
+  it('bootstraps SUPER_ADMIN in production mode on empty DB and allows admin login', async () => {
+    await clearTestDb();
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      await ensureBootstrapData();
+      const loginRes = await request(app)
+        .post('/api/v1/auth/admin/login')
+        .send({ email: 'admin@now9.in', password: 'Admin@12345' });
+      expect(loginRes.status).toBe(200);
+      expect(loginRes.body.data.user.role).toBe(ROLES.SUPER_ADMIN);
+      expect(loginRes.body.data.accessToken).toBeTruthy();
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
+
+  it('runs complete Boss of House lifecycle: contestants, tasks, streams, votes, elimination, winner & admin news upload', async () => {
+    // 1. Admin creates 2 Boss contestants
+    const c1Res = await request(app)
+      .post('/api/v1/boss/contestants')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        contestantCode: 'c_arjun',
+        name: 'Arjun',
+        role: 'Actor',
+        imageUrl: 'https://cdn.example.com/arjun.jpg',
+        bio: 'Top task performer',
+        status: 'Safe'
+      });
+    expect(c1Res.status).toBe(201);
+    const c1Id = c1Res.body.data.contestant._id;
+
+    const c2Res = await request(app)
+      .post('/api/v1/boss/contestants')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        contestantCode: 'c_divya',
+        name: 'Divya',
+        role: 'Anchor',
+        status: 'Nominated'
+      });
+    expect(c2Res.status).toBe(201);
+    const c2Id = c2Res.body.data.contestant._id;
+
+    // 2. Admin creates a Captaincy task & awards Arjun
+    const taskRes = await request(app)
+      .post('/api/v1/boss/tasks')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Mega Captaincy Endurance Task',
+        taskType: 'CAPTAINCY',
+        weekNumber: 3,
+        pointsReward: 30,
+        grantsCaptaincy: true,
+        participantCodes: ['c_arjun', 'c_divya']
+      });
+    expect(taskRes.status).toBe(201);
+    const taskId = taskRes.body.data.task._id;
+
+    const completeRes = await request(app)
+      .post(`/api/v1/boss/tasks/${taskId}/complete`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ winnerContestantId: c1Id });
+    expect(completeRes.status).toBe(200);
+    expect(completeRes.body.data.task.winnerName).toBe('Arjun');
+    const updatedArjun = completeRes.body.data.contestants.find((c) => String(c.dbId) === String(c1Id));
+    expect(updatedArjun.taskScore).toBe(30);
+    expect(updatedArjun.status).toBe('Captain');
+
+    // 3. Admin publishes a Boss live stream video
+    const videoRes = await request(app)
+      .post('/api/v1/boss/videos')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Live House Task Arena Feed',
+        videoType: 'LIVE_STREAM',
+        videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        isLive: true,
+        weekNumber: 3
+      });
+    expect(videoRes.status).toBe(201);
+
+    // 4. Citizen casts public vote for Arjun and cannot change vote to Divya
+    const voteRes = await request(app)
+      .post('/api/v1/boss/vote')
+      .set('X-Device-Id', 'boss-voter-1')
+      .send({ contestantId: c1Id });
+    expect(voteRes.status).toBe(201);
+
+    const changeBossVoteRes = await request(app)
+      .post('/api/v1/boss/vote')
+      .set('X-Device-Id', 'boss-voter-1')
+      .send({ contestantId: c2Id });
+    expect(changeBossVoteRes.status).toBe(409);
+
+    const myBossVoteRes = await request(app)
+      .get('/api/v1/boss/my-vote')
+      .set('X-Device-Id', 'boss-voter-1');
+    expect(myBossVoteRes.status).toBe(200);
+    expect(myBossVoteRes.body.data.voted).toBe(true);
+    expect(myBossVoteRes.body.data.vote.dbId).toBe(c1Id);
+
+    // 5. Admin eliminates lowest-ranked contestant (Divya)
+    const elimRes = await request(app)
+      .post('/api/v1/boss/eliminate')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ weekNumber: 3 });
+    expect(elimRes.status).toBe(200);
+    expect(elimRes.body.data.eliminated._id).toBe(c2Id);
+    expect(elimRes.body.data.eliminated.status).toBe('Eliminated');
+
+    // 6. Admin crowns Arjun as Boss of House Winner
+    const crownRes = await request(app)
+      .post('/api/v1/boss/crown-winner')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ contestantId: c1Id, title: 'Boss of House Season 1 Champion' });
+    expect(crownRes.status).toBe(200);
+    expect(crownRes.body.data.winner.name).toBe('Arjun');
+    expect(crownRes.body.data.winner.isWinner).toBe(true);
+    expect(crownRes.body.data.winner.winnerTitle).toBe('Boss of House Season 1 Champion');
+
+    // 7. Verify consolidated state endpoint
+    const stateRes = await request(app).get('/api/v1/boss/state');
+    expect(stateRes.status).toBe(200);
+    expect(stateRes.body.data.winner.name).toBe('Arjun');
+    expect(stateRes.body.data.tasks).toHaveLength(1);
+    expect(stateRes.body.data.videos).toHaveLength(1);
+    expect(stateRes.body.data.seasonStats.eliminatedCount).toBe(1);
+
+    // 8. Admin publishes a news article with image thumbnailUrl and full content
+    const newsRes = await request(app)
+      .post('/api/v1/news')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Arjun Crowned Boss of House Champion',
+        category: 'Entertainment',
+        summary: 'Grand finale concludes with record citizen votes.',
+        content: 'Full investigative finale report covering weekly tasks and public voting totals.',
+        author: 'NOW 9 Desk',
+        thumbnailUrl: 'https://cdn.example.com/news-finale.jpg'
+      });
+    expect(newsRes.status).toBe(201);
+    expect(newsRes.body.data.thumbnailUrl).toBe('https://cdn.example.com/news-finale.jpg');
   });
 });

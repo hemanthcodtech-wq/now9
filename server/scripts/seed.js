@@ -11,6 +11,8 @@ import {
   Banner,
   Notification,
   BossContestant,
+  BossTask,
+  BossVideo,
   NewsItem,
   Broadcast,
   VideoReel,
@@ -141,40 +143,44 @@ const DEFAULT_GOVERNANCE_QUESTIONS = [
 ];
 
 async function seedDemoUsers() {
-  if (env.NODE_ENV === 'production' && process.env.SEED_DEMO_USERS !== 'true') {
-    console.log('Skipping demo user creation in production.');
-    return null;
+  const isProdMinimal = env.NODE_ENV === 'production' && process.env.SEED_DEMO_USERS !== 'true';
+  if (isProdMinimal) {
+    console.log('Production mode: ensuring Super Admin account exists (skipping non-admin demo users unless SEED_DEMO_USERS=true).');
   }
 
   const demoAccounts = [
     {
       fullName: 'NOW 9 Super Admin',
-      email: 'admin@now9.in',
+      email: (process.env.SEED_ADMIN_EMAIL || 'admin@now9.in').trim().toLowerCase(),
       mobileNumber: '9000000001',
       password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345',
       role: ROLES.SUPER_ADMIN
     },
-    {
-      fullName: 'NOW 9 Moderator',
-      email: 'moderator@now9.in',
-      mobileNumber: '9000000002',
-      password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345',
-      role: ROLES.ADMIN
-    },
-    {
-      fullName: 'NOW 9 Survey Analyst',
-      email: 'creator@now9.in',
-      mobileNumber: '9000000003',
-      password: process.env.SEED_CREATOR_PASSWORD || 'Creator@12345',
-      role: ROLES.SURVEY_CREATOR
-    },
-    {
-      fullName: 'Ramaiah Citizen',
-      email: 'citizen@now9.in',
-      mobileNumber: '9876543210',
-      password: process.env.SEED_USER_PASSWORD || 'Citizen@12345',
-      role: ROLES.USER
-    }
+    ...(isProdMinimal
+      ? []
+      : [
+          {
+            fullName: 'NOW 9 Moderator',
+            email: 'moderator@now9.in',
+            mobileNumber: '9000000002',
+            password: process.env.SEED_ADMIN_PASSWORD || 'Admin@12345',
+            role: ROLES.ADMIN
+          },
+          {
+            fullName: 'NOW 9 Survey Analyst',
+            email: 'creator@now9.in',
+            mobileNumber: '9000000003',
+            password: process.env.SEED_CREATOR_PASSWORD || 'Creator@12345',
+            role: ROLES.SURVEY_CREATOR
+          },
+          {
+            fullName: 'Ramaiah Citizen',
+            email: 'citizen@now9.in',
+            mobileNumber: '9876543210',
+            password: process.env.SEED_USER_PASSWORD || 'Citizen@12345',
+            role: ROLES.USER
+          }
+        ])
   ];
 
   let superAdmin = null;
@@ -386,6 +392,64 @@ async function run() {
       { contestantCode: 'h3', name: 'Vishnupriya', teluguName: 'విష్ణుప్రియ', role: 'Anchor', status: 'Nominated', avatar: '🌟', votes: 0, isNominated: true, displayOrder: 3 },
       { contestantCode: 'h4', name: 'Gautham', teluguName: 'గౌతమ్', role: 'Doctor/Actor', status: 'Danger Zone', avatar: '🔥', votes: 0, isNominated: true, displayOrder: 4 },
       { contestantCode: 'h5', name: 'Teja', teluguName: 'తేజ', role: 'Content Creator', status: 'Nominated', avatar: '🎭', votes: 0, isNominated: true, displayOrder: 5 }
+    ]);
+  }
+
+  if ((await BossTask.countDocuments()) === 0) {
+    await BossTask.insertMany([
+      {
+        taskCode: 'btask_seed_1',
+        title: 'Captaincy Endurance Challenge (కెప్టెన్సీ టాస్క్)',
+        teluguTitle: 'ఇంటి కెప్టెన్సీ కోసం ప్రత్యేక టాస్క్',
+        description: 'Top performers compete in the weekend endurance & strategy task to earn Captaincy + Immunity.',
+        taskType: 'CAPTAINCY',
+        weekNumber: 1,
+        pointsReward: 30,
+        grantsCaptaincy: true,
+        status: 'ACTIVE',
+        participantCodes: ['h1', 'h2', 'h3', 'h4', 'h5']
+      },
+      {
+        taskCode: 'btask_seed_2',
+        title: 'Luxury Budget Team Debate Task',
+        teluguTitle: 'లగ్జరీ బడ్జెట్ టాస్క్',
+        description: 'Housemates perform secret alliance & public persuasion challenges for weekly ration.',
+        taskType: 'LUXURY_BUDGET',
+        weekNumber: 1,
+        pointsReward: 20,
+        grantsImmunity: false,
+        status: 'ACTIVE',
+        participantCodes: ['h1', 'h3', 'h4']
+      }
+    ]);
+  }
+
+  if ((await BossVideo.countDocuments()) === 0) {
+    await BossVideo.insertMany([
+      {
+        videoCode: 'bvid_seed_1',
+        title: '🔥 Captaincy Task High-Voltage Clash & Highlights',
+        description: 'Watch top moments from this week captaincy battle inside the house.',
+        videoType: 'TASK_CLIP',
+        videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4',
+        thumbnailUrl: '/assets/news_debate_studio.jpg',
+        duration: '03:45',
+        isLive: false,
+        views: 1240,
+        weekNumber: 1
+      },
+      {
+        videoCode: 'bvid_seed_2',
+        title: '🎬 Weekend Special: Elimination Countdown & Public Verdict',
+        description: 'Exclusive weekend house briefing and nomination standings review.',
+        videoType: 'EPISODE',
+        videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4',
+        thumbnailUrl: '/assets/youth_speaker_mic.jpg',
+        duration: '05:10',
+        isLive: false,
+        views: 980,
+        weekNumber: 1
+      }
     ]);
   }
 

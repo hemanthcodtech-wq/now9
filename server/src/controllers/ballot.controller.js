@@ -6,9 +6,10 @@ import { ROLES } from '../constants/roles.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/response.js';
 import { deriveVoterKey, sha256 } from '../utils/crypto.js';
-import { ForbiddenError } from '../utils/ApiError.js';
+import { ConflictError, ForbiddenError } from '../utils/ApiError.js';
 import { emitSocketEvent } from '../sockets/index.js';
 import { recordAuditLog } from '../services/audit.service.js';
+import { cacheStore } from '../config/redis.js';
 
 export const createBallotSchema = {
   body: z.object({
@@ -41,6 +42,16 @@ export const castBallot = asyncHandler(async (req, res) => {
     anonymousIdentifier: body.anonymousIdentifier,
     req
   });
+  const normalizedConstituency = body.constituencyKey.toLowerCase();
+
+  // Strictly immutable once voted: 1 vote per voter per constituency cannot be changed
+  const alreadyVoted = await Ballot.findOne({ voterKey, constituencyKey: normalizedConstituency }).lean();
+  if (alreadyVoted) {
+    throw new ConflictError(
+      `Your vote in ${alreadyVoted.constituency || normalizedConstituency} is already recorded for "${alreadyVoted.partyName}" and cannot be changed`,
+      'BALLOT_ALREADY_LOCKED'
+    );
+  }
 
   const totalCount = await Ballot.countDocuments();
   const ballotCode = `#BLT-${String(totalCount + 1).padStart(4, '0')}`;
@@ -50,7 +61,7 @@ export const castBallot = asyncHandler(async (req, res) => {
     ballotCode,
     userId: req.user?._id || null,
     voterKey,
-    constituencyKey: body.constituencyKey.toLowerCase(),
+    constituencyKey: normalizedConstituency,
     constituency: body.constituency || body.constituencyKey,
     locality: body.locality || '',
     district: body.district || '',
@@ -76,6 +87,12 @@ export const castBallot = asyncHandler(async (req, res) => {
     metadata: { ballotCode, party: ballot.partyName, constituencyKey: ballot.constituencyKey }
   });
 
+  await Promise.all([
+    cacheStore.del('ballots:standings'),
+    cacheStore.del('public:stats'),
+    cacheStore.del('public:home'),
+    cacheStore.clearPrefix('admin:dashboard:')
+  ]);
   const standings = await aggregateBallotStandings();
   emitSocketEvent('admin', 'ballot:cast', { ballot, standings });
 
@@ -87,61 +104,93 @@ export const castBallot = asyncHandler(async (req, res) => {
 });
 
 export async function aggregateBallotStandings() {
-  const [totalCount, constituencyAgg, recentLogs, allBallots] = await Promise.all([
-    Ballot.countDocuments(),
-    Ballot.aggregate([
-      {
-        $group: {
-          _id: { constituencyKey: '$constituencyKey', partyCode: '$partyCode' },
-          votes: { $sum: 1 }
+  return cacheStore.coalesce('ballots:standings', 10, async () => {
+    const [totalCount, constituencyAgg, recentLogs, questionAgg] = await Promise.all([
+      Ballot.estimatedDocumentCount(),
+      Ballot.aggregate([
+        {
+          $group: {
+            _id: { constituencyKey: '$constituencyKey', partyCode: '$partyCode' },
+            votes: { $sum: 1 }
+          }
         }
+      ]),
+      Ballot.find()
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .select('ballotCode partyName candidateName partyCode constituencyKey locality constituency state createdAt gpsVerified auditHash')
+        .lean(),
+      Ballot.aggregate([
+        { $project: { pairs: { $objectToArray: { $ifNull: ['$answers', {}] } } } },
+        { $unwind: '$pairs' },
+        {
+          $group: {
+            _id: { q: '$pairs.k', opt: '$pairs.v' },
+            count: { $sum: 1 }
+          }
+        }
+      ])
+    ]);
+
+    const constituencyVotes = {};
+    for (const row of constituencyAgg) {
+      const key = row._id.constituencyKey;
+      const party = row._id.partyCode;
+      if (!constituencyVotes[key]) {
+        constituencyVotes[key] = { total: 0, parties: {} };
       }
-    ]),
-    Ballot.find().sort({ createdAt: -1 }).limit(50).lean(),
-    Ballot.find({}, { answers: 1 }).lean()
-  ]);
-
-  const constituencyVotes = {};
-  for (const row of constituencyAgg) {
-    const key = row._id.constituencyKey;
-    const party = row._id.partyCode;
-    if (!constituencyVotes[key]) {
-      constituencyVotes[key] = { total: 0, parties: {} };
+      constituencyVotes[key].total += row.votes;
+      constituencyVotes[key].parties[party] = (constituencyVotes[key].parties[party] || 0) + row.votes;
     }
-    constituencyVotes[key].total += row.votes;
-    constituencyVotes[key].parties[party] = (constituencyVotes[key].parties[party] || 0) + row.votes;
-  }
 
-  const questionVotes = {};
-  for (const b of allBallots) {
-    const ansEntries = b.answers instanceof Map ? b.answers.entries() : Object.entries(b.answers || {});
-    for (const [qIdx, optIdx] of ansEntries) {
+    const questionVotes = {};
+    for (const row of questionAgg) {
+      const qIdx = row._id.q;
+      const optIdx = row._id.opt;
       if (!questionVotes[qIdx]) questionVotes[qIdx] = {};
-      questionVotes[qIdx][optIdx] = (questionVotes[qIdx][optIdx] || 0) + 1;
+      questionVotes[qIdx][optIdx] = (questionVotes[qIdx][optIdx] || 0) + row.count;
     }
-  }
 
-  return {
-    count: totalCount,
-    constituencyVotes,
-    questionVotes,
-    logs: recentLogs.map((l) => ({
-      id: l.ballotCode,
-      dbId: l._id,
-      party: l.partyName,
-      candidate: l.candidateName,
-      partyId: l.partyCode,
-      constituencyKey: l.constituencyKey,
-      locality: l.locality ? `${l.locality} (${l.constituency})` : l.constituency,
-      constituency: l.constituency,
-      state: l.state,
-      timestamp: new Date(l.createdAt).getTime(),
-      time: new Date(l.createdAt).toLocaleTimeString(),
-      status: l.gpsVerified ? 'GPS Verified ✓' : 'Recorded ✓',
-      hash: l.auditHash
-    }))
-  };
+    return {
+      count: totalCount,
+      constituencyVotes,
+      questionVotes,
+      logs: recentLogs.map((l) => ({
+        id: l.ballotCode,
+        dbId: l._id,
+        party: l.partyName,
+        candidate: l.candidateName,
+        partyId: l.partyCode,
+        constituencyKey: l.constituencyKey,
+        locality: l.locality ? `${l.locality} (${l.constituency})` : l.constituency,
+        constituency: l.constituency,
+        state: l.state,
+        timestamp: new Date(l.createdAt).getTime(),
+        time: new Date(l.createdAt).toLocaleTimeString(),
+        status: l.gpsVerified ? 'GPS Verified ✓' : 'Recorded ✓',
+        hash: l.auditHash
+      }))
+    };
+  });
 }
+
+export const getMyBallot = asyncHandler(async (req, res) => {
+  const voterKey = deriveVoterKey({ userId: req.user?._id, req });
+  const constituencyKey = String(req.query.constituencyKey || '').trim().toLowerCase();
+  const filter = constituencyKey ? { voterKey, constituencyKey } : { voterKey };
+  const ballots = await Ballot.find(filter)
+    .sort({ createdAt: -1 })
+    .select('ballotCode constituencyKey constituency partyCode partyName createdAt')
+    .lean();
+  const matched = ballots[0] || null;
+  return sendSuccess(res, {
+    data: {
+      voted: Boolean(matched),
+      ballot: matched,
+      ballots
+    }
+  });
+});
 
 export const getBallotStandings = asyncHandler(async (req, res) => {
   const isPrivileged = req.user && [ROLES.SUPER_ADMIN, ROLES.ADMIN].includes(req.user.role);
@@ -158,6 +207,12 @@ export const getBallotStandings = asyncHandler(async (req, res) => {
 
 export const resetBallots = asyncHandler(async (req, res) => {
   await Ballot.deleteMany({});
+  await Promise.all([
+    cacheStore.del('ballots:standings'),
+    cacheStore.del('public:stats'),
+    cacheStore.del('public:home'),
+    cacheStore.clearPrefix('admin:dashboard:')
+  ]);
   await recordAuditLog({
     actorId: req.user._id,
     actorRole: req.user.role,

@@ -7,7 +7,56 @@ export const BALLOT_COUNT_KEY = 'now9_total_ballots_live_v4';
 export const BALLOT_LOGS_KEY = 'now9_ballot_logs_live_v4';
 export const CONSTITUENCY_VOTES_KEY = 'now9_constituency_votes_live_v4';
 export const QUESTION_VOTES_KEY = 'now9_question_votes_live_v4';
+export const USER_LOCKED_BALLOTS_KEY = 'now9_user_locked_ballots_v1';
 export const VOTE_CAST_EVENT = 'now9_vote_cast_event';
+
+export function getLockedBallotsMap() {
+  if (typeof window === 'undefined') return {};
+  try {
+    return JSON.parse(localStorage.getItem(USER_LOCKED_BALLOTS_KEY) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
+
+export function getLockedBallotForConstituency(constituencyKey) {
+  if (!constituencyKey) return null;
+  const map = getLockedBallotsMap();
+  return map[String(constituencyKey).toLowerCase().trim()] || null;
+}
+
+export function lockBallotLocally(constituencyKey, entry) {
+  if (typeof window === 'undefined' || !constituencyKey) return;
+  try {
+    const key = String(constituencyKey).toLowerCase().trim();
+    const map = getLockedBallotsMap();
+    map[key] = entry;
+    localStorage.setItem(USER_LOCKED_BALLOTS_KEY, JSON.stringify(map));
+    window.dispatchEvent(new CustomEvent(VOTE_CAST_EVENT, { detail: { lockedBallot: entry, constituencyKey: key } }));
+  } catch {}
+}
+
+export async function syncMyBallotFromServer(constituencyKey) {
+  if (typeof window === 'undefined' || !constituencyKey) return null;
+  try {
+    const key = String(constituencyKey).toLowerCase().trim();
+    const res = await pollService.getMyBallot(key);
+    if (res?.data?.voted && res.data.ballot) {
+      const b = res.data.ballot;
+      const entry = {
+        partyCode: b.partyCode,
+        partyName: b.partyName,
+        constituency: b.constituency,
+        constituencyKey: b.constituencyKey || key,
+        ballotCode: b.ballotCode,
+        timestamp: b.createdAt ? new Date(b.createdAt).getTime() : Date.now()
+      };
+      lockBallotLocally(key, entry);
+      return entry;
+    }
+  } catch {}
+  return null;
+}
 
 export function getStoredBallotData() {
   if (typeof window === 'undefined') {
@@ -80,9 +129,15 @@ function resolvePartyAndConstituency({ party, location }) {
 export function recordLiveBallot({ party, location, answers = {} }) {
   if (typeof window === 'undefined') return { count: 1 };
   const current = getStoredBallotData();
-  const nextCount = current.count + 1;
   const { constituencyName, localityName, partyName, candidateName, partyCode, constituencyKey } =
     resolvePartyAndConstituency({ party, location });
+
+  const existingLock = getLockedBallotForConstituency(constituencyKey);
+  if (existingLock) {
+    return { ...current, alreadyVoted: true, lockedBallot: existingLock };
+  }
+
+  const nextCount = current.count + 1;
 
   const ballotId = `#BLT-${String(nextCount).padStart(4, '0')}`;
   const newLog = {
@@ -122,6 +177,14 @@ export function recordLiveBallot({ party, location, answers = {} }) {
     localStorage.setItem(BALLOT_LOGS_KEY, JSON.stringify(nextLogs));
     localStorage.setItem(CONSTITUENCY_VOTES_KEY, JSON.stringify(constituencyVotes));
     localStorage.setItem(QUESTION_VOTES_KEY, JSON.stringify(questionVotes));
+    lockBallotLocally(constituencyKey, {
+      partyCode,
+      partyName,
+      constituency: constituencyName,
+      constituencyKey,
+      ballotCode: ballotId,
+      timestamp: Date.now()
+    });
     window.dispatchEvent(new CustomEvent(VOTE_CAST_EVENT, { detail }));
     recordCustomerActivity({
       type: 'vote',
@@ -153,7 +216,12 @@ export function recordLiveBallot({ party, location, answers = {} }) {
         applyServerStandings(res.data.standings);
       }
     })
-    .catch((err) => console.warn('[VoteStore] Backend ballot sync failed:', err.message));
+    .catch((err) => {
+      console.warn('[VoteStore] Backend ballot sync failed:', err.message);
+      if (err?.status === 409) {
+        syncMyBallotFromServer(constituencyKey);
+      }
+    });
 
   return detail;
 }
@@ -192,6 +260,9 @@ export async function syncBallotsFromServer() {
 
 export function resetAllBallotsToZero() {
   if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(USER_LOCKED_BALLOTS_KEY);
+  } catch {}
   applyServerStandings({ count: 0, logs: [], constituencyVotes: {}, questionVotes: {} });
   pollService.resetBallots().catch((err) => console.warn('[VoteStore] Reset failed:', err.message));
 }

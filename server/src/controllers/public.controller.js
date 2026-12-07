@@ -17,6 +17,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/response.js';
 import { buildSafeRegex } from '../utils/pagination.js';
 import { emitSocketEvent } from '../sockets/index.js';
+import { cacheStore } from '../config/redis.js';
 
 export const contactSchema = {
   body: z.object({
@@ -54,44 +55,46 @@ export const customerActivitySchema = {
 };
 
 export const getHomePayload = asyncHandler(async (_req, res) => {
-  const now = new Date();
-  const [
-    banners,
-    categories,
-    featuredSurveys,
-    featuredPolls,
-    latestNews,
-    activeBroadcast,
-    settings,
-    stats
-  ] = await Promise.all([
-    Banner.find({
-      active: true,
-      $and: [
-        { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
-        { $or: [{ endDate: null }, { endDate: { $gte: now } }] }
-      ]
-    })
-      .sort({ displayOrder: 1 })
-      .lean(),
-    Category.find({ active: true }).sort({ displayOrder: 1 }).lean(),
-    Survey.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', featured: true })
-      .sort({ publishedAt: -1 })
-      .limit(6)
-      .lean(),
-    Poll.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', featured: true })
-      .sort({ publishedAt: -1 })
-      .limit(6)
-      .lean(),
-    NewsItem.find().sort({ createdAt: -1 }).limit(10).lean(),
-    Broadcast.findOne({ isLive: true, status: 'LIVE' }).lean(),
-    SiteSetting.findOne({ key: 'default' }).lean(),
-    getPublicStatisticsData()
-  ]);
+  const payload = await cacheStore.coalesce('public:home', 10, async () => {
+    const now = new Date();
+    const [
+      banners,
+      categories,
+      featuredSurveys,
+      featuredPolls,
+      latestNews,
+      activeBroadcast,
+      settings,
+      stats
+    ] = await Promise.all([
+      Banner.find({
+        active: true,
+        $and: [
+          { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
+          { $or: [{ endDate: null }, { endDate: { $gte: now } }] }
+        ]
+      })
+        .sort({ displayOrder: 1 })
+        .select('-__v')
+        .lean(),
+      Category.find({ active: true }).sort({ displayOrder: 1 }).select('-__v').lean(),
+      Survey.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', featured: true })
+        .sort({ publishedAt: -1 })
+        .limit(6)
+        .select('title slug shortDescription coverImage categoryId totalResponses publishedAt featured')
+        .lean(),
+      Poll.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', featured: true })
+        .sort({ publishedAt: -1 })
+        .limit(6)
+        .select('title slug options totalVotes resultVisibility publishedAt featured')
+        .lean(),
+      NewsItem.find().sort({ createdAt: -1 }).limit(10).select('-__v').lean(),
+      Broadcast.findOne({ isLive: true, status: 'LIVE' }).select('-__v').lean(),
+      SiteSetting.findOne({ key: 'default' }).lean(),
+      getPublicStatisticsData()
+    ]);
 
-  return sendSuccess(res, {
-    message: 'Home data fetched',
-    data: {
+    return {
       banners,
       categories,
       featuredSurveys,
@@ -100,28 +103,35 @@ export const getHomePayload = asyncHandler(async (_req, res) => {
       activeBroadcast: activeBroadcast || { isLive: false },
       settings: sanitizePublicSettings(settings),
       statistics: stats
-    }
+    };
+  });
+
+  return sendSuccess(res, {
+    message: 'Home data fetched',
+    data: payload
   });
 });
 
 async function getPublicStatisticsData() {
-  const [publishedSurveys, publishedPolls, totalResponses, totalVotes, totalBallots, activeCategories] =
-    await Promise.all([
-      Survey.countDocuments({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC' }),
-      Poll.countDocuments({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC' }),
-      SurveyResponse.countDocuments({ responseStatus: 'SUBMITTED' }),
-      Vote.countDocuments(),
-      Ballot.countDocuments(),
-      Category.countDocuments({ active: true })
-    ]);
+  return cacheStore.coalesce('public:stats', 15, async () => {
+    const [publishedSurveys, publishedPolls, totalResponses, totalVotes, totalBallots, activeCategories] =
+      await Promise.all([
+        Survey.countDocuments({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC' }),
+        Poll.countDocuments({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC' }),
+        SurveyResponse.countDocuments({ responseStatus: 'SUBMITTED' }),
+        Vote.estimatedDocumentCount(),
+        Ballot.estimatedDocumentCount(),
+        Category.countDocuments({ active: true })
+      ]);
 
-  return {
-    publishedSurveys,
-    publishedPolls,
-    totalResponses,
-    totalVotes: totalVotes + totalBallots,
-    activeCategories
-  };
+    return {
+      publishedSurveys,
+      publishedPolls,
+      totalResponses,
+      totalVotes: totalVotes + totalBallots,
+      activeCategories
+    };
+  });
 }
 
 function sanitizePublicSettings(settings) {
@@ -193,9 +203,18 @@ export const publicSearch = asyncHandler(async (req, res) => {
   }
 
   const [surveys, polls, news] = await Promise.all([
-    Survey.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', title: regex }).limit(10).lean(),
-    Poll.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', title: regex }).limit(10).lean(),
-    NewsItem.find({ title: regex }).limit(10).lean()
+    Survey.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', title: regex })
+      .select('title slug shortDescription totalResponses publishedAt')
+      .limit(10)
+      .lean(),
+    Poll.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', title: regex })
+      .select('title slug options totalVotes publishedAt')
+      .limit(10)
+      .lean(),
+    NewsItem.find({ title: regex })
+      .select('title summary category source thumbnailUrl views createdAt')
+      .limit(10)
+      .lean()
   ]);
 
   return sendSuccess(res, { data: { surveys, polls, news } });

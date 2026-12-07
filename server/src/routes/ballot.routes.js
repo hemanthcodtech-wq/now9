@@ -8,6 +8,7 @@ import { ROLES } from '../constants/roles.js';
 const router = Router();
 
 router.post('/', optionalAuthenticate, voteRateLimiter, validateRequest(ballotController.createBallotSchema), ballotController.castBallot);
+router.get('/my-vote', optionalAuthenticate, ballotController.getMyBallot);
 router.get('/standings', optionalAuthenticate, ballotController.getBallotStandings);
 router.post('/reset', authenticate, authorizeRoles(ROLES.SUPER_ADMIN, ROLES.ADMIN), ballotController.resetBallots);
 

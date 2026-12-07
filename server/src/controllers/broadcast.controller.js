@@ -5,6 +5,7 @@ import { sendSuccess } from '../utils/response.js';
 import { NotFoundError } from '../utils/ApiError.js';
 import { emitSocketEvent } from '../sockets/index.js';
 import { recordAuditLog } from '../services/audit.service.js';
+import { cacheStore } from '../config/redis.js';
 
 export const startBroadcastSchema = {
   body: z.object({
@@ -60,6 +61,7 @@ export const startBroadcast = asyncHandler(async (req, res) => {
   });
 
   const payload = { ...broadcast.toObject(), id: String(broadcast._id) };
+  await Promise.all([cacheStore.del('public:home'), cacheStore.clearPrefix('admin:dashboard:')]);
   emitSocketEvent('public', 'broadcast:updated', { activeBroadcast: payload });
   await recordAuditLog({
     actorId: req.user._id,
@@ -94,6 +96,7 @@ export const stopBroadcast = asyncHandler(async (req, res) => {
     archived = { ...active.toObject(), id: String(active._id) };
   }
 
+  await Promise.all([cacheStore.del('public:home'), cacheStore.clearPrefix('admin:dashboard:')]);
   emitSocketEvent('public', 'broadcast:updated', { activeBroadcast: { isLive: false }, newRecorded: archived });
   await recordAuditLog({
     actorId: req.user._id,
@@ -113,6 +116,7 @@ export const stopBroadcast = asyncHandler(async (req, res) => {
 export const deleteBroadcast = asyncHandler(async (req, res) => {
   const item = await Broadcast.findByIdAndDelete(req.params.id);
   if (!item) throw new NotFoundError('Broadcast session not found');
+  await Promise.all([cacheStore.del('public:home'), cacheStore.clearPrefix('admin:dashboard:')]);
   await recordAuditLog({
     actorId: req.user._id,
     actorRole: req.user.role,

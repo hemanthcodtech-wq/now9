@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   ChevronLeft, 
   ChevronRight, 
@@ -69,7 +69,12 @@ import {
   CONSTITUENCY_DATABASE, 
   resolveConstituencyAndParties 
 } from '../data/locationConstituencyData';
-import { recordLiveBallot } from '../data/voteStore';
+import {
+  recordLiveBallot,
+  getLockedBallotForConstituency,
+  syncMyBallotFromServer,
+  VOTE_CAST_EVENT
+} from '../data/voteStore';
 import { 
   getActiveBroadcast, 
   getRecordedSessions, 
@@ -80,8 +85,12 @@ import {
 import { getPublishedNews, subscribeNews } from '../data/newsStore';
 import { 
   getPublishedHousemates, 
+  getBossFullState,
+  getMyBossVoteToday,
+  syncMyBossVoteFromServer,
   voteForHousemate, 
-  subscribeHousemates 
+  subscribeHousemates,
+  subscribeBossState
 } from '../data/bossStore';
 import { recordCustomerActivity } from '../data/customerActivityStore';
 import { recordCitizenLogin, getConstituencyKeyFromLocation } from '../data/citizenSessionStore';
@@ -89,7 +98,8 @@ import { authService } from '../services/authService';
 import { surveyService, pollService } from '../services/surveyService';
 import { publicService } from '../services/publicService';
 import { constituencyService } from '../services/constituencyService';
-import { isYouTubeStreamUrl, getYouTubeEmbedUrl } from '../utils/streamUtils';
+import { isYouTubeStreamUrl, getYouTubeEmbedUrl, getYouTubeThumbnailUrl } from '../utils/streamUtils';
+import { ClientConstituencyIndex } from '../utils/dsaSearch';
 
 function mapDbConstituencyToLocation(c) {
   const activeOpts = (c.options || []).filter((o) => o.active !== false);
@@ -245,30 +255,20 @@ export function ConstituencyPickerModal({
       .catch(() => {});
   }, [isOpen]);
 
+  const sourceConstituencies = useMemo(
+    () => (allDbConstituencies.length > 0 ? allDbConstituencies : CONSTITUENCY_DATABASE || []),
+    [allDbConstituencies]
+  );
+  const pickerConstituencyIndex = useMemo(
+    () => new ClientConstituencyIndex(sourceConstituencies),
+    [sourceConstituencies]
+  );
+  const filteredConstituencies = useMemo(
+    () => pickerConstituencyIndex.search({ query: searchQuery, regionFilter: activeFilter }),
+    [pickerConstituencyIndex, searchQuery, activeFilter]
+  );
+
   if (!isOpen) return null;
-
-  const sourceConstituencies = allDbConstituencies.length > 0 ? allDbConstituencies : (CONSTITUENCY_DATABASE || []);
-  const filteredConstituencies = sourceConstituencies.filter(item => {
-    // Region tab filter
-    if (activeFilter === 'Hyderabad') {
-      if (!(item.city || '').toLowerCase().includes('hyderabad') && !(item.district || '').toLowerCase().includes('hyderabad')) return false;
-    } else if (activeFilter === 'Andhra Pradesh') {
-      if (!(item.state || '').toLowerCase().includes('andhra')) return false;
-    } else if (activeFilter === 'Telangana') {
-      if (!(item.state || '').toLowerCase().includes('telangana')) return false;
-    }
-
-    // Search query
-    if (!searchQuery.trim()) return true;
-    const q = searchQuery.toLowerCase().trim();
-    return (item.locality || '').toLowerCase().includes(q) ||
-           (item.city || '').toLowerCase().includes(q) ||
-           (item.district || '').toLowerCase().includes(q) ||
-           (item.assembly || '').toLowerCase().includes(q) ||
-           (item.code || '').toLowerCase().includes(q) ||
-           (item.pincode && item.pincode.includes(q)) ||
-           (item.exactAddress && item.exactAddress.toLowerCase().includes(q));
-  });
 
   const handleApplyCustom = (e) => {
     e.preventDefault();
@@ -989,8 +989,24 @@ export function Screen1Splash({ onGetStarted, onNavigate = null }) {
 // REUSABLE LIVE ADMIN POLLS WIDGET FOR CITIZENS
 function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = () => {} }) {
   const [polls, setPolls] = useState([]);
-  const [votedMap, setVotedMap] = useState({});
+  const [votedMap, setVotedMap] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('now9_poll_votes_v1') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
   const [loadingPollId, setLoadingPollId] = useState(null);
+
+  const persistPollVote = (pollId, optionId) => {
+    setVotedMap((prev) => {
+      const next = { ...prev, [pollId]: optionId };
+      try {
+        localStorage.setItem('now9_poll_votes_v1', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   const loadPolls = async () => {
     try {
@@ -1003,10 +1019,7 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
             .getMyVote(p._id)
             .then((mv) => {
               if (mv?.data?.voted) {
-                setVotedMap((prev) => ({
-                  ...prev,
-                  [p._id]: mv.data.vote?.selectedOptionIds?.[0] || '__voted__'
-                }));
+                persistPollVote(p._id, mv.data.vote?.selectedOptionIds?.[0] || '__voted__');
               }
             })
             .catch(() => {});
@@ -1023,11 +1036,14 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
   }, [compact]);
 
   const handleCastPollVote = async (poll, option) => {
-    if (votedMap[poll._id] || loadingPollId === poll._id) return;
+    if (votedMap[poll._id] || loadingPollId === poll._id) {
+      if (votedMap[poll._id]) onNotify('🔒 Your poll vote is already locked and cannot be changed');
+      return;
+    }
     setLoadingPollId(poll._id);
     try {
       const res = await pollService.vote(poll._id, [option.optionId]);
-      setVotedMap((prev) => ({ ...prev, [poll._id]: option.optionId }));
+      persistPollVote(poll._id, option.optionId);
       if (res?.data?.poll) {
         setPolls((prev) => prev.map((p) => (p._id === poll._id ? res.data.poll : p)));
       }
@@ -1042,9 +1058,10 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
       });
       onNotify(`✅ Voted "${option.label}"!`);
     } catch (err) {
-      if (String(err?.message || '').toLowerCase().includes('already')) {
-        setVotedMap((prev) => ({ ...prev, [poll._id]: option.optionId }));
-        onNotify('ℹ️ You already voted in this poll');
+      if (String(err?.message || '').toLowerCase().includes('already') || err?.status === 409) {
+        const mv = await pollService.getMyVote(poll._id).catch(() => null);
+        persistPollVote(poll._id, mv?.data?.vote?.selectedOptionIds?.[0] || '__voted__');
+        onNotify('🔒 You already voted in this poll — votes cannot be changed');
       } else {
         onNotify(`⚠️ ${err.message || 'Unable to submit vote'}`);
       }
@@ -1221,34 +1238,73 @@ export function Screen2Home({
   const unreadCount = notifs.filter(n => n.isUnread).length;
 
   const homePartiesList = useConstituencyOptions(currentLocation);
-  const [homeVoteSubmitted, setHomeVoteSubmitted] = useState(false);
+  const homeConstituencyKey = getConstituencyKeyFromLocation(currentLocation);
+  const [lockedHomeBallot, setLockedHomeBallot] = useState(() => getLockedBallotForConstituency(homeConstituencyKey));
+  const [homeVoteSubmitted, setHomeVoteSubmitted] = useState(() => Boolean(getLockedBallotForConstituency(homeConstituencyKey)));
+
+  useEffect(() => {
+    const syncLock = () => {
+      const localLock = getLockedBallotForConstituency(homeConstituencyKey);
+      setLockedHomeBallot(localLock);
+      setHomeVoteSubmitted(Boolean(localLock));
+      if (localLock?.partyCode) setSelectedPartyId(localLock.partyCode);
+    };
+    syncLock();
+    syncMyBallotFromServer(homeConstituencyKey).then((srvLock) => {
+      if (srvLock) {
+        setLockedHomeBallot(srvLock);
+        setHomeVoteSubmitted(true);
+        if (srvLock.partyCode) setSelectedPartyId(srvLock.partyCode);
+      }
+    });
+    window.addEventListener(VOTE_CAST_EVENT, syncLock);
+    return () => window.removeEventListener(VOTE_CAST_EVENT, syncLock);
+  }, [homeConstituencyKey]);
 
   const handleVoteLocalParty = (partyId, partyName) => {
-    // Strictly select only ONE party
+    if (lockedHomeBallot || homeVoteSubmitted) {
+      const lockedName = lockedHomeBallot?.partyName || partyName;
+      setVoteToast(`🔒 Your vote for ${lockedName} is locked and cannot be changed!`);
+      setTimeout(() => setVoteToast(null), 2800);
+      return;
+    }
+    // Strictly select only ONE party before vote submission
     setSelectedPartyId(partyId);
     const found = homePartiesList.find(p => p.id === partyId);
     const chosen = found || { id: partyId, name: partyName };
     if (onSelectSurveyParty) {
       onSelectSurveyParty(chosen);
     }
-    setHomeVoteSubmitted(false);
-    setVoteToast(`🎉 ${partyName} selected! Tap "Vote Now" or continue survey.`);
+    setVoteToast(`🎉 ${partyName} selected! Tap "Submit Constituency Vote" to lock vote.`);
     setTimeout(() => setVoteToast(null), 2500);
   };
 
   const handleDirectConstituencyVote = () => {
+    if (lockedHomeBallot || homeVoteSubmitted) {
+      setVoteToast(`🔒 Vote already locked for ${lockedHomeBallot?.partyName || 'your chosen party'}!`);
+      setTimeout(() => setVoteToast(null), 2800);
+      return;
+    }
     const chosen = homePartiesList.find((p) => p.id === selectedPartyId);
-    if (!chosen || homeVoteSubmitted) return;
-    recordLiveBallot({
+    if (!chosen) return;
+    const res = recordLiveBallot({
       party: chosen,
       location: {
         ...currentLocation,
-        constituencyKey: getConstituencyKeyFromLocation(currentLocation)
+        constituencyKey: homeConstituencyKey
       },
       answers: { 0: 0 }
     });
+    if (res?.alreadyVoted) {
+      setLockedHomeBallot(res.lockedBallot);
+      setHomeVoteSubmitted(true);
+      setVoteToast(`🔒 Vote already recorded for ${res.lockedBallot?.partyName} and cannot be changed!`);
+      setTimeout(() => setVoteToast(null), 3000);
+      return;
+    }
+    setLockedHomeBallot(getLockedBallotForConstituency(homeConstituencyKey));
     setHomeVoteSubmitted(true);
-    setVoteToast(`✅ Vote submitted for ${chosen.name} in ${constituencyLabel}!`);
+    setVoteToast(`✅ Vote locked for ${chosen.name} in ${constituencyLabel}!`);
     setTimeout(() => setVoteToast(null), 3000);
   };
 
@@ -1562,22 +1618,28 @@ export function Screen2Home({
             {/* 2x2 Party Tiles Grid styled exactly like the reference boxes */}
             <div className="grid grid-cols-2 gap-2.5">
               {homePartiesList.map((party) => {
-                const isSelected = selectedPartyId === party.id;
+                const isSelected = lockedHomeBallot ? lockedHomeBallot.partyCode === party.id : selectedPartyId === party.id;
+                const isLockedOther = Boolean(lockedHomeBallot && lockedHomeBallot.partyCode !== party.id);
                 const partyStatus = party.status || party.role || 'Contestant';
                 return (
                   <button
                     key={party.id}
                     type="button"
+                    disabled={Boolean(lockedHomeBallot || homeVoteSubmitted)}
                     onClick={() => handleVoteLocalParty(party.id, party.name)}
-                    className={`p-3.5 rounded-2xl bg-[#0C1421] border cursor-pointer transition-all duration-200 flex flex-col items-center justify-center text-center group active:scale-[0.98] shadow-md shadow-black/40 relative ${
+                    className={`p-3.5 rounded-2xl bg-[#0C1421] border transition-all duration-200 flex flex-col items-center justify-center text-center group shadow-md shadow-black/40 relative ${
+                      lockedHomeBallot || homeVoteSubmitted ? 'cursor-default' : 'cursor-pointer active:scale-[0.98]'
+                    } ${
                       isSelected
                         ? 'border-[#F5C754] bg-[#0E1A2C] shadow-lg shadow-[#F5C754]/20 ring-1 ring-[#F5C754]'
-                        : 'border-[#1B2A41] hover:border-[#F5C754]/60'
+                        : isLockedOther
+                          ? 'border-[#1B2A41] opacity-50'
+                          : 'border-[#1B2A41] hover:border-[#F5C754]/60'
                     }`}
                   >
                     {isSelected && (
                       <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-[#F5C754] text-black text-[7px] font-black shadow-xs flex items-center gap-0.5 animate-fadeIn">
-                        ✓ Selected
+                        {lockedHomeBallot || homeVoteSubmitted ? '🔒 Voted' : '✓ Selected'}
                       </span>
                     )}
 
@@ -1933,7 +1995,26 @@ export function Screen3Survey({
 }) {
   const loc = currentLocation || DEFAULT_DETECTED_LOCATION;
   const partiesList = useConstituencyOptions(loc);
-  const [ballotSubmittedInStep, setBallotSubmittedInStep] = useState(false);
+  const surveyConstituencyKey = getConstituencyKeyFromLocation(loc);
+  const [lockedSurveyBallot, setLockedSurveyBallot] = useState(() => getLockedBallotForConstituency(surveyConstituencyKey));
+  const [ballotSubmittedInStep, setBallotSubmittedInStep] = useState(() => Boolean(getLockedBallotForConstituency(surveyConstituencyKey)));
+
+  useEffect(() => {
+    const syncSurveyLock = () => {
+      const localLock = getLockedBallotForConstituency(surveyConstituencyKey);
+      setLockedSurveyBallot(localLock);
+      setBallotSubmittedInStep(Boolean(localLock));
+    };
+    syncSurveyLock();
+    syncMyBallotFromServer(surveyConstituencyKey).then((srvLock) => {
+      if (srvLock) {
+        setLockedSurveyBallot(srvLock);
+        setBallotSubmittedInStep(true);
+      }
+    });
+    window.addEventListener(VOTE_CAST_EVENT, syncSurveyLock);
+    return () => window.removeEventListener(VOTE_CAST_EVENT, syncSurveyLock);
+  }, [surveyConstituencyKey]);
 
   const constituencyLabel = (() => {
     const raw = loc?.assembly || 'Constituency';
@@ -2015,10 +2096,18 @@ export function Screen3Survey({
   const [isConstituencyModalOpen, setIsConstituencyModalOpen] = useState(false);
 
   useEffect(() => {
+    if (lockedSurveyBallot?.partyCode) {
+      const matched = partiesList.find((p) => p.id === lockedSurveyBallot.partyCode) || {
+        id: lockedSurveyBallot.partyCode,
+        name: lockedSurveyBallot.partyName
+      };
+      setChosenParty(matched);
+      return;
+    }
     if (selectedParty) {
       setChosenParty(selectedParty);
     }
-  }, [selectedParty]);
+  }, [selectedParty, lockedSurveyBallot, partiesList]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -2026,7 +2115,11 @@ export function Screen3Survey({
   };
 
   const handleVoteAndSelectParty = (party) => {
-    // Strictly select only ONE party
+    if (lockedSurveyBallot || ballotSubmittedInStep || isSubmitted) {
+      showToast(`🔒 Your vote for ${lockedSurveyBallot?.partyName || chosenParty?.name || party.name} is locked and cannot be changed!`);
+      return;
+    }
+    // Strictly select only ONE party before vote submission
     setChosenParty(party);
     if (onSelectSurveyParty) {
       onSelectSurveyParty(party);
@@ -2066,21 +2159,23 @@ export function Screen3Survey({
   };
 
   const handleNext = () => {
+    if (isSubmitted || activeTab === 'submitted') return;
     if (currentStep < questionsList.length - 1) {
       setCurrentStep(prev => prev + 1);
     } else {
       setIsSubmitted(true);
       setActiveTab('submitted');
       // Record real live ballot into Admin system if not already submitted directly
-      if (!ballotSubmittedInStep && chosenParty) {
-        recordLiveBallot({
+      if (!ballotSubmittedInStep && !lockedSurveyBallot && chosenParty) {
+        const res = recordLiveBallot({
           party: chosenParty,
           location: {
             ...loc,
-            constituencyKey: getConstituencyKeyFromLocation(loc)
+            constituencyKey: surveyConstituencyKey
           },
           answers: answers
         });
+        if (res?.lockedBallot) setLockedSurveyBallot(res.lockedBallot);
         setBallotSubmittedInStep(true);
       }
       if (backendSurveyId) {
@@ -2102,19 +2197,23 @@ export function Screen3Survey({
           })
           .catch(() => {});
       }
-      showToast('🎉 మీ ఓటు విజయవంతంగా నమోదైంది! (Vote Recorded)');
+      showToast('🎉 మీ ఓటు విజయవంతంగా నమోదైంది! (Vote Recorded & Locked)');
     }
   };
 
   const handlePrev = () => {
+    // Once submitted, opinion/vote cannot be reopened or changed
     if (isSubmitted || activeTab === 'submitted') {
-      setIsSubmitted(false);
-      setActiveTab('questions');
-    } else if (activeTab === 'questions') {
+      showToast('🔒 Submitted opinion & vote are locked and cannot be changed.');
+      return;
+    }
+    if (activeTab === 'questions') {
       if (currentStep > 0) {
         setCurrentStep(prev => prev - 1);
-      } else {
+      } else if (!lockedSurveyBallot && !ballotSubmittedInStep) {
         setActiveTab('parties');
+      } else {
+        onBack();
       }
     } else {
       onBack();
@@ -2293,23 +2392,29 @@ export function Screen3Survey({
               {/* Contesting Political Parties in 2x2 Boxes Matching Reference */}
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 {partiesList.map((party) => {
-                  const isSelected = chosenParty?.id === party.id;
+                  const isPartyLocked = Boolean(lockedSurveyBallot || ballotSubmittedInStep);
+                  const isSelected = lockedSurveyBallot ? lockedSurveyBallot.partyCode === party.id : chosenParty?.id === party.id;
                   const partyStatus = party.status || party.role || 'Contestant';
                   return (
                     <button
                       key={party.id}
                       type="button"
+                      disabled={isPartyLocked}
                       onClick={() => handleVoteAndSelectParty(party)}
-                      className={`p-3.5 rounded-2xl bg-[#0C1421] border cursor-pointer transition-all duration-200 flex flex-col items-center justify-center text-center group active:scale-[0.98] shadow-md shadow-black/40 relative ${
+                      className={`p-3.5 rounded-2xl bg-[#0C1421] border transition-all duration-200 flex flex-col items-center justify-center text-center group shadow-md shadow-black/40 relative ${
+                        isPartyLocked ? 'cursor-default' : 'cursor-pointer active:scale-[0.98]'
+                      } ${
                         isSelected
                           ? 'border-[#F5C754] bg-[#0E1A2C] shadow-lg shadow-[#F5C754]/20 ring-1 ring-[#F5C754]'
-                          : 'border-[#1B2A41] hover:border-[#F5C754]/60'
+                          : isPartyLocked
+                            ? 'border-[#1B2A41] opacity-50'
+                            : 'border-[#1B2A41] hover:border-[#F5C754]/60'
                       }`}
                     >
                       {/* Single Selected badge */}
                       {isSelected && (
                         <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-full bg-[#F5C754] text-black text-[7px] font-black shadow-xs flex items-center gap-0.5 animate-fadeIn">
-                          ✓ Selected
+                          {isPartyLocked ? '🔒 Voted' : '✓ Selected'}
                         </span>
                       )}
 
@@ -2407,7 +2512,7 @@ export function Screen3Survey({
       {activeTab === 'questions' && !isSubmitted && (
         <div className="flex-1 min-h-0 px-3 py-3 overflow-y-auto phone-scroll touch-pan-y flex flex-col justify-between pb-4">
           <div>
-            {/* If a party is chosen, show party badge with option to change */}
+            {/* If a party is chosen, show party badge; allow change ONLY before ballot is submitted */}
             {chosenParty ? (
               <div className="mb-2.5 p-2 rounded-xl bg-amber-500/10 border border-amber-400/30 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -2421,13 +2526,19 @@ export function Screen3Survey({
                     </span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('parties')}
-                  className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[8px] font-bold hover:bg-amber-400/30 transition-colors cursor-pointer"
-                >
-                  Change Party
-                </button>
+                {lockedSurveyBallot || ballotSubmittedInStep ? (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[8px] font-bold">
+                    🔒 Vote Locked
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('parties')}
+                    className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 text-[8px] font-bold hover:bg-amber-400/30 transition-colors cursor-pointer"
+                  >
+                    Change Party
+                  </button>
+                )}
               </div>
             ) : (
               <div className="mb-2.5 p-2 rounded-xl bg-[#14141A] border border-[#23232C] flex items-center justify-between">
@@ -4807,19 +4918,37 @@ export function ScreenNews({ onBack, onNavigate }) {
   );
 }
 
-// 10. SCREEN 10: BIG BOSS TELUGU SCREEN (Elimination Voting, Polls & House Drama)
+// 10. SCREEN 10: BIG BOSS TELUGU SCREEN (Contestants, Tasks, Video Streams, Eliminations & Winner)
 export function ScreenBigBoss({ onBack, onNavigate }) {
-  const [activeTab, setActiveTab] = useState('voting'); // 'voting' | 'highlights' | 'contestants'
-  const [selectedContestant, setSelectedContestant] = useState(null);
+  const [activeTab, setActiveTab] = useState('voting'); // 'voting' | 'tasks' | 'highlights' | 'contestants'
+  const [selectedContestant, setSelectedContestant] = useState(() => getMyBossVoteToday()?.contestantId || null);
   const [toastMessage, setToastMessage] = useState(null);
-  const [pollVotes, setPollVotes] = useState({ 1: null });
-  const [housemates, setHousemates] = useState(() => getPublishedHousemates());
+  const [pollVotes, setPollVotes] = useState(() => {
+    try {
+      const saved = localStorage.getItem('now9_boss_daily_poll_vote_v1');
+      return saved ? { 1: saved } : { 1: null };
+    } catch {
+      return { 1: null };
+    }
+  });
+  const [bossState, setBossState] = useState(() => getBossFullState());
+  const [activeStreamVideo, setActiveStreamVideo] = useState(null);
   const [liveDailyPoll, setLiveDailyPoll] = useState(null);
   const [dailyPollResults, setDailyPollResults] = useState(null);
 
+  const housemates = bossState.contestants || [];
+  const houseTasks = bossState.tasks || [];
+  const houseVideos = bossState.videos || [];
+  const winner = bossState.winner || housemates.find((c) => c.isWinner || c.status === 'Winner') || null;
+
   useEffect(() => {
-    const unsub = subscribeHousemates((updatedList) => {
-      setHousemates(updatedList);
+    const unsub = subscribeBossState((nextState) => {
+      setBossState(nextState);
+    });
+    syncMyBossVoteFromServer().then((myVote) => {
+      if (myVote?.contestantId) {
+        setSelectedContestant(myVote.contestantId);
+      }
     });
     pollService
       .list({ publicOnly: 'true' })
@@ -4827,6 +4956,18 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
         const found = (res?.data || []).find((p) => p.slug === 'boss-house-weekly-entertainer') || res?.data?.[0];
         if (found) {
           setLiveDailyPoll(found);
+          pollService
+            .getMyVote(found._id)
+            .then((mv) => {
+              if (mv?.data?.voted) {
+                const chosenOpt = mv.data.vote?.selectedOptionIds?.[0] || '__voted__';
+                setPollVotes({ 1: chosenOpt });
+                try {
+                  localStorage.setItem('now9_boss_daily_poll_vote_v1', chosenOpt);
+                } catch {}
+              }
+            })
+            .catch(() => {});
           pollService
             .getResults(found._id)
             .then((r) => setDailyPollResults(r?.data))
@@ -4837,20 +4978,29 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
     return unsub;
   }, []);
 
-  const nominatedContestants = housemates.filter(h => h.isNominated || h.status === 'Nominated' || h.status === 'Danger Zone');
-  const votingList = nominatedContestants.length > 0 ? nominatedContestants : housemates;
-  const totalVotesCount = housemates.reduce((sum, h) => sum + (h.votes || 0), 0);
-
-  const highlights = [
-    { id: 1, title: '🔥 కెప్టెన్సీ టాస్క్ హై-వోల్టేజ్ గొడవ! శివాజీ vs అమర్‌దీప్', views: '284K', time: '2h ago', duration: '03:45', thumbnail: 'https://images.unsplash.com/photo-1598899134739-24c46f58b8c0?auto=format&fit=crop&w=400&q=80' },
-    { id: 2, title: '⚡ నామినేషన్స్ హీట్: శోభా శెట్టి తీవ్ర భావోద్వేగం!', views: '192K', time: '5h ago', duration: '04:12', thumbnail: 'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?auto=format&fit=crop&w=400&q=80' },
-    { id: 3, title: '🎬 వీకెండ్ ఎపిసోడ్ ప్రోమో: హోస్ట్ స్పెషల్ వార్నింగ్!', views: '640K', time: 'Yesterday', duration: '01:30', thumbnail: 'https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?auto=format&fit=crop&w=400&q=80' },
-  ];
+  const activeHousemates = housemates.filter((h) => h.status !== 'Eliminated');
+  const eliminatedHousemates = housemates.filter((h) => h.status === 'Eliminated');
+  const nominatedContestants = activeHousemates.filter((h) => h.isNominated || h.status === 'Nominated' || h.status === 'Danger Zone');
+  const votingList = nominatedContestants.length > 0 ? nominatedContestants : activeHousemates;
+  const totalVotesCount = activeHousemates.reduce((sum, h) => sum + (h.votes || 0), 0);
 
   const handleVoteContestant = (c) => {
+    const existingVote = getMyBossVoteToday();
+    if (selectedContestant || existingVote) {
+      const lockedName = existingVote?.contestantName || housemates.find((h) => h.id === selectedContestant)?.name || c.name;
+      setToastMessage(`🔒 Your vote for ${lockedName} is already recorded and cannot be changed!`);
+      setTimeout(() => setToastMessage(null), 3000);
+      return;
+    }
+    const res = voteForHousemate(c.id);
+    if (res?.alreadyVoted) {
+      setSelectedContestant(res.vote?.contestantId || selectedContestant);
+      setToastMessage('🔒 You have already voted today — votes cannot be changed!');
+      setTimeout(() => setToastMessage(null), 3000);
+      return;
+    }
     setSelectedContestant(c.id);
-    voteForHousemate(c.id);
-    setToastMessage(`🎉 మీ ఓటు ${c.name} (${c.teluguName || c.name}) కి నమోదైంది! (Saved Vote Recorded)`);
+    setToastMessage(`🎉 మీ ఓటు ${c.name} (${c.teluguName || c.name}) కి నమోదైంది! (Vote Locked)`);
     setTimeout(() => setToastMessage(null), 3000);
   };
 
@@ -4900,15 +5050,16 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
       {/* Tabs */}
       <div className="px-3 py-1.5 bg-[#0E0E12] border-b border-[#1C1C24] flex items-center justify-between gap-1 shrink-0">
         {[
-          { id: 'voting', label: '🗳️ Live Voting' },
-          { id: 'highlights', label: '🎬 Highlights' },
-          { id: 'contestants', label: '👥 Housemates' },
+          { id: 'voting', label: '🗳️ Voting' },
+          { id: 'tasks', label: '🏆 Tasks' },
+          { id: 'highlights', label: '🎬 Streams' },
+          { id: 'contestants', label: '👥 House' },
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`flex-1 py-1 px-2 rounded-lg text-[9.5px] font-bold transition-all text-center cursor-pointer ${
+            className={`flex-1 py-1 px-1.5 rounded-lg text-[9px] font-bold transition-all text-center cursor-pointer ${
               activeTab === tab.id
                 ? 'bg-[#F5C754] text-black shadow-xs font-black'
                 : 'text-gray-400 hover:text-white hover:bg-[#16161E]'
@@ -4921,6 +5072,21 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
 
       {/* Main Content Area */}
       <div className="flex-1 min-h-0 px-3 py-2.5 overflow-y-auto phone-scroll touch-pan-y space-y-3 pb-6">
+        {/* OFFICIAL TITLE WINNER BANNER */}
+        {winner && (
+          <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-500/25 via-yellow-500/20 to-[#18140C] border-2 border-amber-400 flex items-center gap-2.5 shadow-lg">
+            <div className="w-11 h-11 rounded-full border-2 border-amber-400 bg-amber-500/20 flex items-center justify-center text-xl overflow-hidden shrink-0">
+              {winner.imageUrl ? <img src={winner.imageUrl} alt={winner.name} className="w-full h-full object-cover" /> : (winner.avatar || '🏆')}
+            </div>
+            <div className="min-w-0">
+              <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[7.5px] font-black uppercase">
+                👑 {winner.winnerTitle || 'Boss of House Champion 2026'}
+              </span>
+              <h3 className="text-xs font-black text-white truncate mt-0.5">{winner.name}</h3>
+              <p className="text-[8px] text-amber-200">{winner.votes || 0} votes • {winner.taskScore || 0} task pts</p>
+            </div>
+          </div>
+        )}
         {/* VIEW 1: VOTING & POLLS */}
         {activeTab === 'voting' && (
           <div className="space-y-3">
@@ -4960,11 +5126,11 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
                       </span>
                     )}
 
-                    {/* Circular Avatar */}
-                    <div className={`w-12 h-12 rounded-full border-2 flex items-center justify-center text-2xl mb-2 shadow-inner ${
+                    {/* Circular Avatar / Photo */}
+                    <div className={`w-12 h-12 rounded-full border-2 flex items-center justify-center text-2xl mb-2 shadow-inner overflow-hidden ${
                       isSelected ? 'border-[#F5C754] bg-[#F5C754]/20' : 'border-[#F5C754] bg-[#F5C754]/10'
                     }`}>
-                      <span>{c.avatar}</span>
+                      {c.imageUrl ? <img src={c.imageUrl} alt={c.name} className="w-full h-full object-cover" /> : <span>{c.avatar}</span>}
                     </div>
 
                     <h4 className="font-black text-[13.5px] sm:text-[14px] text-white leading-snug tracking-tight">
@@ -4973,6 +5139,9 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
                     <p className="text-[10px] text-amber-300 font-semibold font-telugu mt-0.5 leading-normal">
                       {c.teluguName || c.name} • {c.role}
                     </p>
+                    <span className="text-[8px] text-emerald-300 font-mono mt-0.5">
+                      🏆 {c.taskScore || 0} pts ({c.tasksWon || 0} wins)
+                    </span>
 
                     {/* Progress bar */}
                     <div className="w-full mt-2 space-y-0.5">
@@ -4991,14 +5160,19 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
                     {/* Vote to Save Button */}
                     <button
                       type="button"
+                      disabled={Boolean(selectedContestant)}
                       onClick={() => handleVoteContestant(c)}
-                      className={`w-full mt-2.5 py-1.5 px-2 rounded-xl text-[10px] font-black tracking-normal transition-all cursor-pointer ${
+                      className={`w-full mt-2.5 py-1.5 px-2 rounded-xl text-[10px] font-black tracking-normal transition-all ${
+                        selectedContestant ? 'cursor-default' : 'cursor-pointer'
+                      } ${
                         isSelected 
                           ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' 
-                          : 'bg-[#F5C754] text-black hover:brightness-110 shadow-xs'
+                          : selectedContestant
+                            ? 'bg-[#181824] text-gray-500 border border-[#242434] opacity-70'
+                            : 'bg-[#F5C754] text-black hover:brightness-110 shadow-xs'
                       }`}
                     >
-                      {isSelected ? '✓ Voted to Save' : 'Vote to Save 🗳️'}
+                      {isSelected ? '✓ Voted to Save (Locked)' : selectedContestant ? 'Vote Locked' : 'Vote to Save 🗳️'}
                     </button>
                   </div>
                 );
@@ -5035,18 +5209,45 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
                   <button
                     key={opt.id}
                     type="button"
+                    disabled={Boolean(pollVotes[1])}
                     onClick={async () => {
-                      setPollVotes(prev => ({ ...prev, 1: opt.id }));
+                      if (pollVotes[1]) {
+                        setToastMessage('🔒 Your daily poll vote is locked and cannot be changed!');
+                        setTimeout(() => setToastMessage(null), 2500);
+                        return;
+                      }
                       if (liveDailyPoll?._id) {
                         try {
                           const voteRes = await pollService.vote(liveDailyPoll._id, [opt.id]);
+                          setPollVotes((prev) => ({ ...prev, 1: opt.id }));
+                          try {
+                            localStorage.setItem('now9_boss_daily_poll_vote_v1', opt.id);
+                          } catch {}
                           if (voteRes?.data?.results) setDailyPollResults(voteRes.data.results);
-                          setToastMessage(`🗳️ Poll vote recorded for ${opt.name}!`);
+                          setToastMessage(`🗳️ Poll vote locked for ${opt.name}!`);
                           setTimeout(() => setToastMessage(null), 2500);
                         } catch (err) {
-                          setToastMessage(`ℹ️ ${err.message}`);
+                          if (err?.status === 409 || String(err?.message || '').toLowerCase().includes('already')) {
+                            const mv = await pollService.getMyVote(liveDailyPoll._id).catch(() => null);
+                            const existingOpt = mv?.data?.vote?.selectedOptionIds?.[0] || '__voted__';
+                            setPollVotes((prev) => ({ ...prev, 1: existingOpt }));
+                            try {
+                              localStorage.setItem('now9_boss_daily_poll_vote_v1', existingOpt);
+                            } catch {}
+                            setToastMessage('🔒 You already voted — votes cannot be changed');
+                          } else {
+                            setToastMessage(`ℹ️ ${err.message}`);
+                          }
                           setTimeout(() => setToastMessage(null), 2500);
+                          return;
                         }
+                      } else {
+                        setPollVotes((prev) => ({ ...prev, 1: opt.id }));
+                        try {
+                          localStorage.setItem('now9_boss_daily_poll_vote_v1', opt.id);
+                        } catch {}
+                        setToastMessage(`🗳️ Poll vote locked for ${opt.name}!`);
+                        setTimeout(() => setToastMessage(null), 2500);
                       }
                       recordCustomerActivity({
                         type: 'boss-house',
@@ -5058,10 +5259,14 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
                         badgeText: 'Daily Poll'
                       });
                     }}
-                    className={`w-full p-2 rounded-xl border text-left text-[9px] font-bold transition-all cursor-pointer flex items-center justify-between ${
+                    className={`w-full p-2 rounded-xl border text-left text-[9px] font-bold transition-all flex items-center justify-between ${
+                      pollVotes[1] ? 'cursor-default' : 'cursor-pointer'
+                    } ${
                       pollVotes[1] === opt.id
                         ? 'bg-amber-500/20 border-amber-400 text-[#FDE047]'
-                        : 'bg-[#181822] border-[#262634] text-gray-300 hover:text-white'
+                        : pollVotes[1]
+                          ? 'bg-[#181822] border-[#262634] text-gray-500 opacity-65'
+                          : 'bg-[#181822] border-[#262634] text-gray-300 hover:text-white'
                     }`}
                   >
                     <span>{opt.name}</span>
@@ -5073,73 +5278,182 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
           </div>
         )}
 
-        {/* VIEW 2: HOUSE HIGHLIGHTS */}
-        {activeTab === 'highlights' && (
-          <div className="space-y-2.5">
-            {highlights.map((video) => (
-              <div
-                key={video.id}
-                onClick={() => onNavigate ? onNavigate('video-player') : null}
-                className="p-2 rounded-2xl bg-[#121218] border border-[#22222E] hover:border-amber-400/50 transition-all cursor-pointer group space-y-1.5"
-              >
-                <div className="h-28 w-full rounded-xl overflow-hidden relative">
-                  <img src={video.thumbnail} alt={video.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                    <div className="w-9 h-9 rounded-full bg-[#F5C754] text-black flex items-center justify-center pl-0.5 shadow-lg group-hover:scale-110 transition-transform">
-                      <Play className="w-4 h-4 fill-black stroke-black" />
-                    </div>
-                  </div>
-                  <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-white font-mono text-[8px]">
-                    {video.duration}
-                  </span>
-                </div>
-                <div>
-                  <h4 className="text-[10px] font-black text-white group-hover:text-amber-300 transition-colors leading-snug">
-                    {video.title}
-                  </h4>
-                  <div className="flex items-center gap-2 text-[8px] text-gray-400 mt-1">
-                    <span>{video.views} views</span>
-                    <span>•</span>
-                    <span>{video.time}</span>
-                  </div>
-                </div>
+        {/* VIEW 2: WEEKLY HOUSE TASKS & PERFORMANCE */}
+        {activeTab === 'tasks' && (
+          <div className="space-y-3">
+            <div className="p-3 rounded-2xl bg-[#121218] border border-amber-500/30">
+              <h3 className="text-xs font-black text-amber-300">🏆 House Tasks &amp; Performance Board</h3>
+              <p className="text-[8.5px] text-gray-400 mt-0.5">
+                Task performance points + citizen votes decide weekly eliminations &amp; the Boss of House Winner title.
+              </p>
+            </div>
+
+            {houseTasks.length === 0 ? (
+              <div className="p-4 text-center rounded-2xl bg-[#121218] border border-[#22222E] text-[10px] text-gray-400">
+                No house tasks announced yet.
               </div>
-            ))}
+            ) : (
+              houseTasks.map((t) => (
+                <div key={t.id || t._id} className="p-3 rounded-2xl bg-[#121218] border border-[#22222E] space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[8px] font-black">{t.taskType}</span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-bold ${t.status === 'COMPLETED' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-red-500/20 text-red-300'}`}>
+                      {t.status} • +{t.pointsReward} pts
+                    </span>
+                  </div>
+                  <h4 className="text-[11px] font-extrabold text-white">{t.title}</h4>
+                  {t.description && <p className="text-[9px] text-gray-400">{t.description}</p>}
+                  {t.status === 'COMPLETED' && t.winnerName && (
+                    <div className="pt-1 text-[9px] font-bold text-emerald-400">
+                      🏅 Winner: {t.winnerName} {t.grantsCaptaincy ? '👑 Captain' : t.grantsImmunity ? '🛡️ Immune' : ''}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+
+            <div className="p-3 rounded-2xl bg-[#121218] border border-[#22222E] space-y-2">
+              <h4 className="text-[10px] font-black text-white">📊 Overall Performance Leaderboard</h4>
+              {[...activeHousemates]
+                .sort((a, b) => (b.performanceScore || b.votes || 0) - (a.performanceScore || a.votes || 0))
+                .map((c, idx) => (
+                  <div key={c.id} className="flex items-center justify-between text-[9.5px] py-1 border-b border-white/5 last:border-0">
+                    <span className="font-bold text-white truncate">#{idx + 1} {c.avatar} {c.name}</span>
+                    <span className="font-mono text-amber-300 shrink-0">{c.taskScore || 0} pts • {c.votes || 0} votes</span>
+                  </div>
+                ))}
+            </div>
           </div>
         )}
 
-        {/* VIEW 3: ALL HOUSEMATES DIRECTORY */}
-        {activeTab === 'contestants' && (
-          <div className="space-y-1.5">
-            {housemates.map((hm) => {
-              const badgeClass = hm.status === 'Safe' 
-                ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40' 
-                : (hm.status === 'Danger Zone' 
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-400/40' 
-                  : 'bg-red-500/20 text-red-400 border-red-500/40');
-              return (
-                <div 
-                  key={hm.id}
-                  className="p-2.5 rounded-xl bg-[#121218] border border-[#22222E] flex items-center justify-between"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl p-1 rounded-lg bg-[#181822] border border-[#2A2A38]">
-                      {hm.avatar}
-                    </span>
+        {/* VIEW 3: HOUSE STREAM & VIDEO HIGHLIGHTS */}
+        {activeTab === 'highlights' && (
+          <div className="space-y-2.5">
+            {activeStreamVideo && (
+              <div className="rounded-2xl overflow-hidden bg-black border border-amber-400/50 space-y-1.5">
+                <div className="aspect-video w-full bg-black">
+                  {isYouTubeStreamUrl(activeStreamVideo.videoUrl) ? (
+                    <iframe
+                      src={getYouTubeEmbedUrl(activeStreamVideo.videoUrl, { autoplay: true, muted: false })}
+                      title={activeStreamVideo.title}
+                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                      allowFullScreen
+                      className="w-full h-full border-0"
+                    />
+                  ) : (
+                    <video src={activeStreamVideo.videoUrl} controls autoPlay className="w-full h-full object-cover" />
+                  )}
+                </div>
+                <div className="p-2 flex items-center justify-between bg-[#12121A]">
+                  <span className="text-[10px] font-bold text-white truncate">{activeStreamVideo.title}</span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStreamVideo(null)}
+                    className="text-[9px] text-amber-300 font-bold cursor-pointer shrink-0 ml-2"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {houseVideos.length === 0 ? (
+              <div className="p-4 text-center rounded-2xl bg-[#121218] border border-[#22222E] text-[10px] text-gray-400">
+                No Boss of House stream videos published yet.
+              </div>
+            ) : (
+              houseVideos.map((video) => {
+                const thumb = video.thumbnailUrl || getYouTubeThumbnailUrl(video.videoUrl) || '/assets/news_debate_studio.jpg';
+                return (
+                  <div
+                    key={video.id || video._id}
+                    onClick={() => {
+                      setActiveStreamVideo(video);
+                      if (video._id || video.id) {
+                        publicService.trackBossVideoView(video._id || video.id).catch(() => {});
+                      }
+                    }}
+                    className="p-2 rounded-2xl bg-[#121218] border border-[#22222E] hover:border-amber-400/50 transition-all cursor-pointer group space-y-1.5"
+                  >
+                    <div className="h-28 w-full rounded-xl overflow-hidden relative bg-black">
+                      <img src={thumb} alt={video.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                        <div className="w-9 h-9 rounded-full bg-[#F5C754] text-black flex items-center justify-center pl-0.5 shadow-lg group-hover:scale-110 transition-transform">
+                          <Play className="w-4 h-4 fill-black stroke-black" />
+                        </div>
+                      </div>
+                      {video.isLive && (
+                        <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-red-600 text-white text-[8px] font-black">
+                          🔴 LIVE STREAM
+                        </span>
+                      )}
+                      <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-white font-mono text-[8px]">
+                        {video.duration || '04:00'}
+                      </span>
+                    </div>
                     <div>
-                      <h4 className="text-[10px] font-black text-white leading-tight">{hm.name}</h4>
-                      <p className="text-[8px] text-gray-400 font-telugu">{hm.teluguName || hm.name} • {hm.role}</p>
+                      <h4 className="text-[10px] font-black text-white group-hover:text-amber-300 transition-colors leading-snug">
+                        {video.title}
+                      </h4>
+                      <div className="flex items-center gap-2 text-[8px] text-gray-400 mt-0.5">
+                        <span>{video.videoType}</span>
+                        <span>•</span>
+                        <span>{video.views || 0} views</span>
+                      </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                );
+              })
+            )}
+          </div>
+        )}
+
+        {/* VIEW 4: ALL HOUSEMATES & ELIMINATION HISTORY */}
+        {activeTab === 'contestants' && (
+          <div className="space-y-2">
+            {housemates.map((hm) => {
+              const badgeClass =
+                hm.status === 'Winner'
+                  ? 'bg-amber-400 text-black border-amber-300'
+                  : hm.status === 'Captain'
+                    ? 'bg-purple-500/20 text-purple-300 border-purple-400/40'
+                    : hm.status === 'Safe'
+                      ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/40'
+                      : hm.status === 'Eliminated'
+                        ? 'bg-gray-600/30 text-gray-400 border-gray-500/40'
+                        : 'bg-red-500/20 text-red-400 border-red-500/40';
+              return (
+                <div
+                  key={hm.id}
+                  className={`p-2.5 rounded-xl bg-[#121218] border border-[#22222E] flex items-center justify-between ${
+                    hm.status === 'Eliminated' ? 'opacity-60' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-[#181822] border border-[#2A2A38] flex items-center justify-center text-lg overflow-hidden shrink-0">
+                      {hm.imageUrl ? <img src={hm.imageUrl} alt={hm.name} className="w-full h-full object-cover" /> : hm.avatar}
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-[10px] font-black text-white leading-tight truncate">{hm.name}</h4>
+                      <p className="text-[8px] text-gray-400 font-telugu truncate">
+                        {hm.teluguName || hm.name} • {hm.taskScore || 0} task pts
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <span className="text-[9px] font-mono font-bold text-amber-400">{hm.percent || 0}%</span>
                     <span className={`text-[8px] font-extrabold px-2 py-0.5 rounded-full border ${badgeClass}`}>
-                      {hm.status}
+                      {hm.status === 'Eliminated' && hm.eliminatedWeek ? `Eliminated W${hm.eliminatedWeek}` : hm.status}
                     </span>
                   </div>
                 </div>
               );
             })}
+            {eliminatedHousemates.length > 0 && (
+              <p className="text-[8.5px] text-center text-gray-500 pt-1">
+                {eliminatedHousemates.length} housemate(s) eliminated so far based on votes &amp; task performance.
+              </p>
+            )}
           </div>
         )}
       </div>

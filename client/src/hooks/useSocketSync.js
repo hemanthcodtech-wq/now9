@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { getSocketClient, reconnectSocketWithAuth } from '../services/socketService';
 import { invalidateFetchCache } from './useFetch';
+import { invalidateApiGetCache } from '../services/api';
 import { syncBroadcastFromServer } from '../data/liveBroadcastStore';
 import { syncNewsFromServer } from '../data/newsStore';
 import { syncBossFromServer } from '../data/bossStore';
@@ -13,31 +14,40 @@ export function useSocketSync({ isAdmin = false } = {}) {
     if (!socket) return undefined;
 
     const onBroadcast = () => {
+      invalidateApiGetCache('/broadcasts');
       invalidateFetchCache('now9:broadcasts');
       syncBroadcastFromServer();
     };
     const onNews = () => {
+      invalidateApiGetCache('/news');
       invalidateFetchCache('now9:news');
       syncNewsFromServer();
     };
     const onBoss = () => {
+      invalidateApiGetCache('/boss');
       invalidateFetchCache('now9:boss');
       syncBossFromServer();
     };
     const onVideo = () => {
+      invalidateApiGetCache('/videos');
       invalidateFetchCache('now9:videos');
       syncCommonTalksFromServer();
     };
     const onBallot = (payload) => {
+      invalidateApiGetCache('/ballots');
+      invalidateApiGetCache('/admin/dashboard');
       if (payload?.standings) applyServerStandings(payload.standings);
       invalidateFetchCache('now9:admin:dashboard');
     };
     const onPoll = () => {
+      invalidateApiGetCache('/polls');
+      invalidateApiGetCache('/admin/dashboard');
       invalidateFetchCache('now9:polls');
       invalidateFetchCache('now9:admin:dashboard');
       window.dispatchEvent(new CustomEvent('now9_polls_updated'));
     };
     const onConstituency = (payload) => {
+      invalidateApiGetCache('/constituencies');
       window.dispatchEvent(new CustomEvent('now9_constituencies_updated', { detail: payload }));
     };
 

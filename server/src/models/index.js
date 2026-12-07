@@ -11,6 +11,8 @@ export { Ballot } from './Ballot.js';
 export { Constituency } from './Constituency.js';
 export { BossContestant } from './BossContestant.js';
 export { BossVote } from './BossVote.js';
+export { BossTask } from './BossTask.js';
+export { BossVideo } from './BossVideo.js';
 export { NewsItem } from './NewsItem.js';
 export { Broadcast } from './Broadcast.js';
 export { VideoReel } from './VideoReel.js';

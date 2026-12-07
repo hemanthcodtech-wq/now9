@@ -3,8 +3,21 @@ import { ArrowRight, CheckCircle, BarChart3, Users, Sparkles, TrendingUp, Vote }
 
 export default function HeroSection({ onTakeSurvey, onExploreCategories }) {
   // Interactive mini-poll widget inside Hero
-  const [selectedHeroOption, setSelectedHeroOption] = useState(null);
-  const [hasVoted, setHasVoted] = useState(false);
+  const [selectedHeroOption, setSelectedHeroOption] = useState(() => {
+    try {
+      const saved = localStorage.getItem('now9_hero_poll_vote_v1');
+      return saved ? Number(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [hasVoted, setHasVoted] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem('now9_hero_poll_vote_v1'));
+    } catch {
+      return false;
+    }
+  });
 
   const heroPollOptions = [
     { id: 1, text: "Improving Public Healthcare Access", percent: 46 },
@@ -13,8 +26,13 @@ export default function HeroSection({ onTakeSurvey, onExploreCategories }) {
   ];
 
   const handleVote = (id) => {
+    // Once voted, vote cannot be changed
+    if (hasVoted) return;
     setSelectedHeroOption(id);
     setHasVoted(true);
+    try {
+      localStorage.setItem('now9_hero_poll_vote_v1', String(id));
+    } catch {}
   };
 
   return (
@@ -115,8 +133,12 @@ export default function HeroSection({ onTakeSurvey, onExploreCategories }) {
                   return (
                     <button
                       key={opt.id}
+                      type="button"
+                      disabled={hasVoted}
                       onClick={() => handleVote(opt.id)}
                       className={`w-full text-left p-3.5 rounded-xl border transition-all duration-200 relative overflow-hidden group ${
+                        hasVoted ? 'cursor-default' : 'cursor-pointer'
+                      } ${
                         isSelected
                           ? 'border-brand-500 bg-brand-50/50 shadow-xs'
                           : 'border-surface-border hover:border-brand-300 hover:bg-gray-50'

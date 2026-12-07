@@ -45,6 +45,10 @@ services:
         value: Asia/Kolkata
       - key: API_DOCS_ENABLED
         value: "true"
+      - key: SEED_ADMIN_EMAIL
+        value: admin@now9.in
+      - key: SEED_ADMIN_PASSWORD
+        value: Admin@12345
       - key: AWS_REGION
         value: ap-south-2
       - key: AWS_S3_BUCKET

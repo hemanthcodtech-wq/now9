@@ -140,7 +140,12 @@ export async function castPollVote({ pollId, selectedOptionIds, anonymousIdentif
   }
 
   await Poll.updateOne({ _id: poll._id }, { $inc: { totalVotes: 1, trendingScore: 1 } });
-  await cacheStore.del(`poll_results:${poll._id}`);
+  await Promise.all([
+    cacheStore.del(`poll_results:${poll._id}`),
+    cacheStore.del('public:stats'),
+    cacheStore.del('public:home'),
+    cacheStore.clearPrefix('admin:dashboard:')
+  ]);
 
   const results = await calculatePollResults(poll._id);
   emitSocketEvent(`poll:${poll._id}`, 'poll:voted', results);

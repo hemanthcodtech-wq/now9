@@ -2,6 +2,7 @@ import { escapeCsvCell, sha256 } from '../../src/utils/crypto.js';
 import { parsePagination, buildSafeRegex } from '../../src/utils/pagination.js';
 import { validateFileMagicBytes } from '../../src/middleware/uploadMiddleware.js';
 import { validateAnswersAgainstQuestions } from '../../src/services/survey.service.js';
+import { LRUCache, SingleFlight, ConstituencySearchIndex, selectTopK } from '../../src/utils/dsaSearch.js';
 
 describe('Unit Tests: Utilities & Validation', () => {
   test('escapeCsvCell neutralizes spreadsheet formula injection', () => {
@@ -62,5 +63,47 @@ describe('Unit Tests: Utilities & Validation', () => {
     expect(() =>
       validateAnswersAgainstQuestions(questions, [{ questionId: 'q1', selectedOptionIds: ['o1'] }], true)
     ).not.toThrow();
+  });
+
+  test('LRUCache provides O(1) bounded eviction and TTL expiry', () => {
+    const cache = new LRUCache(10);
+    for (let i = 1; i <= 12; i++) {
+      cache.set(`k${i}`, i, 60);
+    }
+    expect(cache.get('k1')).toBeNull();
+    expect(cache.get('k2')).toBeNull();
+    expect(cache.get('k12')).toBe(12);
+    cache.clearPrefix('k1');
+    expect(cache.get('k10')).toBeNull();
+    expect(cache.get('k9')).toBe(9);
+  });
+
+  test('SingleFlight deduplicates concurrent identical async loaders', async () => {
+    const sf = new SingleFlight();
+    let calls = 0;
+    const loader = async () => {
+      calls += 1;
+      await new Promise((r) => setTimeout(r, 15));
+      return 'ok';
+    };
+    const res = await Promise.all([sf.run('same', loader), sf.run('same', loader), sf.run('same', loader)]);
+    expect(calls).toBe(1);
+    expect(res).toEqual(['ok', 'ok', 'ok']);
+  });
+
+  test('ConstituencySearchIndex resolves O(1) keys and O(k) Trie prefix + inverted token matches', () => {
+    const idx = new ConstituencySearchIndex([
+      { constituencyKey: 'jubileehills', code: 'TS-061', name: 'Jubilee Hills Assembly', state: 'Telangana', district: 'Hyderabad', assemblyNumber: 61 },
+      { constituencyKey: 'kaikaluru', code: 'AP-071', name: 'Kaikaluru Assembly', state: 'Andhra Pradesh', district: 'Eluru', assemblyNumber: 71 },
+      { constituencyKey: 'kurnool', code: 'AP-137', name: 'Kurnool Assembly', state: 'Andhra Pradesh', district: 'Kurnool', assemblyNumber: 137 }
+    ]);
+    expect(idx.getByKeyOrCode('ts-061')?.name).toBe('Jubilee Hills Assembly');
+    expect(idx.query({ search: 'jubi hyde' }).map((c) => c.constituencyKey)).toEqual(['jubileehills']);
+    expect(idx.query({ state: 'Andhra Pradesh', search: 'kai' }).map((c) => c.constituencyKey)).toEqual(['kaikaluru']);
+  });
+
+  test('selectTopK Min-Heap returns top K highest scoring entries in O(n log k)', () => {
+    const list = [{ n: 'a', v: 10 }, { n: 'b', v: 95 }, { n: 'c', v: 42 }, { n: 'd', v: 88 }, { n: 'e', v: 5 }];
+    expect(selectTopK(list, 2, (x) => x.v).map((x) => x.n)).toEqual(['b', 'd']);
   });
 });

@@ -15,9 +15,15 @@ import { ACCOUNT_STATUS, SURVEY_STATUS } from '../constants/roles.js';
 import { parseDateRange } from '../utils/pagination.js';
 import { escapeCsvCell } from '../utils/crypto.js';
 import { aggregateBallotStandings } from '../controllers/ballot.controller.js';
+import { cacheStore } from '../config/redis.js';
 
 export async function getDashboardSummary(query = {}) {
   const dateFilter = parseDateRange(query);
+  const cacheKey = `admin:dashboard:${query.range || 'all'}:${query.startDate || ''}:${query.endDate || ''}`;
+  return cacheStore.coalesce(cacheKey, 8, async () => computeDashboardSummary(dateFilter));
+}
+
+async function computeDashboardSummary(dateFilter) {
   const createdMatch = dateFilter ? { createdAt: dateFilter } : {};
 
   const [
@@ -118,18 +124,20 @@ export async function getDashboardSummary(query = {}) {
 }
 
 export async function getDetailedAnalytics(query = {}) {
-  const dateFilter = parseDateRange(query);
-  const matchStage = dateFilter ? { createdAt: dateFilter } : {};
-  const tz = query.timezone || 'Asia/Kolkata';
+  const cacheKey = `admin:analytics:${query.range || '30d'}:${query.granularity || 'daily'}:${query.timezone || 'Asia/Kolkata'}:${query.startDate || ''}:${query.endDate || ''}`;
+  return cacheStore.coalesce(cacheKey, 15, async () => {
+    const dateFilter = parseDateRange(query);
+    const matchStage = dateFilter ? { createdAt: dateFilter } : {};
+    const tz = query.timezone || 'Asia/Kolkata';
 
-  const groupFormat =
-    query.granularity === 'yearly'
-      ? '%Y'
-      : query.granularity === 'monthly'
-        ? '%Y-%m'
-        : query.granularity === 'weekly'
-          ? '%Y-W%V'
-          : '%Y-%m-%d';
+    const groupFormat =
+      query.granularity === 'yearly'
+        ? '%Y'
+        : query.granularity === 'monthly'
+          ? '%Y-%m'
+          : query.granularity === 'weekly'
+            ? '%Y-W%V'
+            : '%Y-%m-%d';
 
   const [
     userGrowth,
@@ -223,11 +231,12 @@ export async function getDetailedAnalytics(query = {}) {
     popularSurveys,
     popularPolls,
     categoryEngagement,
-    demographics: {
-      byState: demographicStates.map((d) => ({ state: d._id, count: d.count })),
-      byAgeGroup: demographicAgeGroups.map((d) => ({ ageGroup: d._id, count: d.count }))
-    }
-  };
+      demographics: {
+        byState: demographicStates.map((d) => ({ state: d._id, count: d.count })),
+        byAgeGroup: demographicAgeGroups.map((d) => ({ ageGroup: d._id, count: d.count }))
+      }
+    };
+  });
 }
 
 export async function generatePlatformReport({ format = 'csv', type = 'ballots' }) {
@@ -235,7 +244,11 @@ export async function generatePlatformReport({ format = 'csv', type = 'ballots' 
   let rows = [];
 
   if (type === 'users') {
-    const users = await User.find().sort({ createdAt: -1 }).limit(5000).lean();
+    const users = await User.find()
+      .sort({ createdAt: -1 })
+      .limit(5000)
+      .select('fullName role accountStatus createdAt')
+      .lean();
     headers = ['UserID', 'FullName', 'Role', 'Status', 'CreatedAt'];
     rows = users.map((u) => [
       String(u._id),
@@ -245,7 +258,11 @@ export async function generatePlatformReport({ format = 'csv', type = 'ballots' 
       u.createdAt ? new Date(u.createdAt).toISOString() : ''
     ]);
   } else {
-    const ballots = await Ballot.find().sort({ createdAt: -1 }).limit(5000).lean();
+    const ballots = await Ballot.find()
+      .sort({ createdAt: -1 })
+      .limit(5000)
+      .select('ballotCode constituency district state partyName candidateName createdAt')
+      .lean();
     headers = ['BallotCode', 'Constituency', 'District', 'State', 'Party', 'Candidate', 'Timestamp'];
     rows = ballots.map((b) => [
       b.ballotCode,

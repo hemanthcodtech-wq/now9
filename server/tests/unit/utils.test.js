@@ -3,6 +3,7 @@ import { parsePagination, buildSafeRegex } from '../../src/utils/pagination.js';
 import { validateFileMagicBytes } from '../../src/middleware/uploadMiddleware.js';
 import { validateAnswersAgainstQuestions } from '../../src/services/survey.service.js';
 import { LRUCache, SingleFlight, ConstituencySearchIndex, selectTopK } from '../../src/utils/dsaSearch.js';
+import { isAllowedCorsOrigin } from '../../src/config/env.js';
 
 describe('Unit Tests: Utilities & Validation', () => {
   test('escapeCsvCell neutralizes spreadsheet formula injection', () => {
@@ -105,5 +106,12 @@ describe('Unit Tests: Utilities & Validation', () => {
   test('selectTopK Min-Heap returns top K highest scoring entries in O(n log k)', () => {
     const list = [{ n: 'a', v: 10 }, { n: 'b', v: 95 }, { n: 'c', v: 42 }, { n: 'd', v: 88 }, { n: 'e', v: 5 }];
     expect(selectTopK(list, 2, (x) => x.v).map((x) => x.n)).toEqual(['b', 'd']);
+  });
+
+  test('isAllowedCorsOrigin allows official NOW 9 Vercel origins and rejects untrusted origins', () => {
+    expect(isAllowedCorsOrigin('https://now9-two.vercel.app')).toBe(true);
+    expect(isAllowedCorsOrigin('https://now9-seven.vercel.app')).toBe(true);
+    expect(isAllowedCorsOrigin('https://now9-git-main-team.vercel.app')).toBe(true);
+    expect(isAllowedCorsOrigin('https://evil.example.com')).toBe(false);
   });
 });

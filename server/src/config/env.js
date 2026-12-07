@@ -88,9 +88,20 @@ export const env = Object.freeze({
     .filter(Boolean)
 });
 
+const OFFICIAL_VERCEL_ORIGINS = [
+  'https://now9-two.vercel.app',
+  'https://now9-seven.vercel.app'
+];
+
 export function isAllowedCorsOrigin(origin) {
   if (!origin) return true;
   const normalized = String(origin).trim().replace(/\/+$/, '');
+  if (OFFICIAL_VERCEL_ORIGINS.includes(normalized)) {
+    return true;
+  }
+  if (/^https:\/\/now9(-[a-zA-Z0-9-]+)?\.vercel\.app$/.test(normalized)) {
+    return true;
+  }
   if (env.FRONTEND_URL && normalized === env.FRONTEND_URL.replace(/\/+$/, '')) {
     return true;
   }

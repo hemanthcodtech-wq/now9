@@ -11,7 +11,7 @@ const mediaSchema = new mongoose.Schema(
     uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     resourceType: {
       type: String,
-      enum: ['PROFILE', 'SURVEY', 'POLL', 'CATEGORY', 'BANNER', 'BRANDING', 'VIDEO', 'DOCUMENT', 'REPORT'],
+      enum: ['PROFILE', 'SURVEY', 'POLL', 'CATEGORY', 'BANNER', 'BRANDING', 'VIDEO', 'SOCIAL', 'DOCUMENT', 'REPORT'],
       default: 'DOCUMENT'
     },
     resourceId: { type: String, default: '' },

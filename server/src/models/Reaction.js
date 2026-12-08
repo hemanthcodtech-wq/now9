@@ -6,7 +6,7 @@ const reactionSchema = new mongoose.Schema(
     voterKey: { type: String, required: true },
     resourceType: {
       type: String,
-      enum: ['SURVEY', 'POLL', 'VIDEO', 'NEWS', 'COMMENT'],
+      enum: ['SURVEY', 'POLL', 'VIDEO', 'NEWS', 'COMMENT', 'SOCIAL_POST'],
       required: true
     },
     resourceId: { type: String, required: true },

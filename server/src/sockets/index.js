@@ -113,9 +113,93 @@ export function initSockets(httpServer) {
       }
     });
 
+    // Multi-room Citizen Social Live Streams (scoped by roomId)
+    socket.on('social:live-caster-start', ({ roomId } = {}) => {
+      if (!roomId) return;
+      socket.data.socialLiveRoom = roomId;
+      socket.join(`social-live:${roomId}`);
+      socket.join(`social-live-host:${roomId}`);
+    });
+
+    socket.on('social:live-caster-stop', ({ roomId } = {}) => {
+      const targetRoom = roomId || socket.data?.socialLiveRoom;
+      if (!targetRoom) return;
+      socket.data.socialLiveRoom = null;
+      socket.leave(`social-live-host:${targetRoom}`);
+      ioInstance.to(`social-live:${targetRoom}`).emit('social:live-ended', { liveRoomId: targetRoom });
+    });
+
+    socket.on('social:live-join', ({ roomId } = {}) => {
+      if (!roomId) return;
+      socket.join(`social-live:${roomId}`);
+      const roomSize = ioInstance.sockets.adapter.rooms.get(`social-live:${roomId}`)?.size || 1;
+      ioInstance.to(`social-live:${roomId}`).emit('social:live-viewers', { roomId, viewers: roomSize });
+      ioInstance.to(`social-live-host:${roomId}`).emit('social:live-viewer-joined', {
+        roomId,
+        viewerSocketId: socket.id
+      });
+    });
+
+    socket.on('social:live-leave', ({ roomId } = {}) => {
+      if (!roomId) return;
+      socket.leave(`social-live:${roomId}`);
+      const roomSize = ioInstance.sockets.adapter.rooms.get(`social-live:${roomId}`)?.size || 0;
+      ioInstance.to(`social-live:${roomId}`).emit('social:live-viewers', { roomId, viewers: roomSize });
+    });
+
+    socket.on('social:live-frame', ({ roomId, imageData } = {}) => {
+      if (roomId && imageData) {
+        socket.to(`social-live:${roomId}`).emit('social:live-frame', { roomId, imageData, ts: Date.now() });
+      }
+    });
+
+    socket.on('social:live-offer', ({ roomId, targetSocketId, sdp } = {}) => {
+      if (targetSocketId && sdp) {
+        ioInstance.to(targetSocketId).emit('social:live-offer', { roomId, fromSocketId: socket.id, sdp });
+      }
+    });
+
+    socket.on('social:live-answer', ({ roomId, targetSocketId, sdp } = {}) => {
+      if (targetSocketId && sdp) {
+        ioInstance.to(targetSocketId).emit('social:live-answer', { roomId, fromSocketId: socket.id, sdp });
+      }
+    });
+
+    socket.on('social:live-ice', ({ roomId, targetSocketId, candidate } = {}) => {
+      if (targetSocketId && candidate) {
+        ioInstance.to(targetSocketId).emit('social:live-ice', { roomId, fromSocketId: socket.id, candidate });
+      }
+    });
+
+    socket.on('social:live-chat', ({ roomId, author, text } = {}) => {
+      if (roomId && text && String(text).trim()) {
+        ioInstance.to(`social-live:${roomId}`).emit('social:live-chat', {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          roomId,
+          author: String(author || 'Citizen').slice(0, 60),
+          text: String(text).trim().slice(0, 300),
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        });
+      }
+    });
+
+    socket.on('social:live-reaction', ({ roomId, emoji = '❤️' } = {}) => {
+      if (roomId) {
+        ioInstance.to(`social-live:${roomId}`).emit('social:live-reaction', {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          emoji: String(emoji).slice(0, 8)
+        });
+      }
+    });
+
     socket.on('disconnect', () => {
       if (socket.data?.isLiveCaster) {
         ioInstance.to('public').emit('live:caster-ended', { casterSocketId: socket.id });
+      }
+      if (socket.data?.socialLiveRoom) {
+        ioInstance.to(`social-live:${socket.data.socialLiveRoom}`).emit('social:live-ended', {
+          liveRoomId: socket.data.socialLiveRoom
+        });
       }
     });
   });

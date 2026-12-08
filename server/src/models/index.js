@@ -16,6 +16,8 @@ export { BossVideo } from './BossVideo.js';
 export { NewsItem } from './NewsItem.js';
 export { Broadcast } from './Broadcast.js';
 export { VideoReel } from './VideoReel.js';
+export { SocialPost } from './SocialPost.js';
+export { SocialFollow } from './SocialFollow.js';
 export { CitizenSession } from './CitizenSession.js';
 export { CustomerActivity } from './CustomerActivity.js';
 export { Comment } from './Comment.js';

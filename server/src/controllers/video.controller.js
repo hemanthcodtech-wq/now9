@@ -118,7 +118,7 @@ export const createVideo = asyncHandler(async (req, res) => {
     badgeText: 'Common Talks Video'
   });
 
-  await Promise.all([cacheStore.clearPrefix('videos:'), cacheStore.clearPrefix('admin:dashboard:')]);
+  await Promise.all([cacheStore.clearPrefix('videos:'), cacheStore.clearPrefix('social:'), cacheStore.clearPrefix('admin:dashboard:')]);
   emitSocketEvent('public', 'video:uploaded', video);
   return sendSuccess(res, { statusCode: 201, message: 'Video reel published', data: video });
 });
@@ -207,7 +207,7 @@ export const deleteVideo = asyncHandler(async (req, res) => {
 
   await video.deleteOne();
   await Comment.deleteMany({ resourceType: 'VIDEO', resourceId: String(req.params.id) });
-  await Promise.all([cacheStore.clearPrefix('videos:'), cacheStore.clearPrefix('admin:dashboard:')]);
+  await Promise.all([cacheStore.clearPrefix('videos:'), cacheStore.clearPrefix('social:'), cacheStore.clearPrefix('admin:dashboard:')]);
   emitSocketEvent('public', 'video:uploaded', { deletedId: req.params.id });
 
   await recordAuditLog({

@@ -73,7 +73,7 @@ const ballotSchema = new mongoose.Schema(
     },
     idempotencyKey: {
       type: String,
-      default: null
+      default: undefined
     }
   },
   { timestamps: true }
@@ -82,6 +82,9 @@ const ballotSchema = new mongoose.Schema(
 ballotSchema.index({ createdAt: -1 });
 ballotSchema.index({ constituencyKey: 1, partyCode: 1 });
 ballotSchema.index({ voterKey: 1, constituencyKey: 1 });
-ballotSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
+ballotSchema.index(
+  { idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 
 export const Ballot = mongoose.model('Ballot', ballotSchema);

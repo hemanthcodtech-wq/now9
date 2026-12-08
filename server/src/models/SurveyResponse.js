@@ -42,7 +42,7 @@ const surveyResponseSchema = new mongoose.Schema(
     },
     idempotencyKey: {
       type: String,
-      default: null
+      default: undefined
     },
     selectedParty: {
       id: { type: String, default: '' },
@@ -92,7 +92,10 @@ const surveyResponseSchema = new mongoose.Schema(
 );
 
 surveyResponseSchema.index({ surveyId: 1, voterKey: 1, responseStatus: 1 });
-surveyResponseSchema.index({ surveyId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+surveyResponseSchema.index(
+  { surveyId: 1, idempotencyKey: 1 },
+  { unique: true, partialFilterExpression: { idempotencyKey: { $type: 'string' } } }
+);
 surveyResponseSchema.index({ createdAt: -1 });
 
 export const SurveyResponse = mongoose.model('SurveyResponse', surveyResponseSchema);

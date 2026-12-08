@@ -6,7 +6,7 @@ const reportSchema = new mongoose.Schema(
     reporterKey: { type: String, default: '' },
     resourceType: {
       type: String,
-      enum: ['SURVEY', 'POLL', 'VIDEO', 'COMMENT', 'NEWS'],
+      enum: ['SURVEY', 'POLL', 'VIDEO', 'COMMENT', 'NEWS', 'SOCIAL_POST'],
       required: true,
       index: true
     },

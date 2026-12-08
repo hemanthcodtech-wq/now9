@@ -12,7 +12,7 @@ export const presignSchema = {
     mimeType: z.string().trim().min(3).max(100),
     folder: z.string().trim().optional(),
     resourceType: z
-      .enum(['PROFILE', 'SURVEY', 'POLL', 'CATEGORY', 'BANNER', 'BRANDING', 'VIDEO', 'DOCUMENT', 'REPORT'])
+      .enum(['PROFILE', 'SURVEY', 'POLL', 'CATEGORY', 'BANNER', 'BRANDING', 'VIDEO', 'SOCIAL', 'DOCUMENT', 'REPORT'])
       .optional(),
     visibility: z.enum(['PUBLIC', 'PRIVATE']).optional()
   })

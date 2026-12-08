@@ -411,4 +411,127 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
     expect(smtpRes.status).toBe(200);
     expect(typeof smtpRes.body.data.configured).toBe('boolean');
   });
+
+  it('supports complete Instagram social platform: posts, reels, shorts, 24h statuses, live streams, follow, comments, saves & Top-K explore', async () => {
+    const postRes = await request(app)
+      .post('/api/v1/social/posts')
+      .set('X-Device-Id', 'citizen-social-1')
+      .send({
+        postType: 'POST',
+        title: 'Clean Canal Initiative',
+        caption: 'Citizens cleaned up the local lake bund #Civic #Hyderabad',
+        authorName: 'Kiranmai',
+        authorHandle: '@kiran_civic',
+        category: 'Civic',
+        mediaUrls: ['https://cdn.example.com/canal.jpg']
+      });
+    expect(postRes.status).toBe(201);
+    const postId = postRes.body.data.id;
+
+    const reelRes = await request(app)
+      .post('/api/v1/social/posts')
+      .set('X-Device-Id', 'citizen-social-1')
+      .send({
+        postType: 'REEL',
+        caption: 'Farmers market tour #Farmers',
+        authorName: 'Raju',
+        authorHandle: '@raju_farm',
+        category: 'Farmers',
+        videoUrl: 'https://youtu.be/dQw4w9WgXcQ'
+      });
+    expect(reelRes.status).toBe(201);
+
+    const storyRes = await request(app)
+      .post('/api/v1/social/posts')
+      .set('X-Device-Id', 'citizen-social-1')
+      .send({
+        postType: 'STATUS',
+        statusText: 'Live from Warangal Station!',
+        statusBg: 'from-amber-500 to-rose-500',
+        authorName: 'Kiranmai',
+        authorHandle: '@kiran_civic'
+      });
+    expect(storyRes.status).toBe(201);
+
+    // 24h grouped stories
+    const storiesList = await request(app).get('/api/v1/social/stories');
+    expect(storiesList.status).toBe(200);
+    expect(storiesList.body.data.length).toBeGreaterThanOrEqual(1);
+    expect(storiesList.body.data[0].slides.length).toBeGreaterThanOrEqual(1);
+
+    // Like, save, comment, follow, profile & explore Top-K
+    const likeRes = await request(app)
+      .post(`/api/v1/social/posts/${postId}/like`)
+      .set('X-Device-Id', 'citizen-social-2');
+    expect(likeRes.status).toBe(200);
+    expect(likeRes.body.data.hasLiked).toBe(true);
+    expect(likeRes.body.data.likesCount).toBe(1);
+
+    const saveRes = await request(app)
+      .post(`/api/v1/social/posts/${postId}/save`)
+      .set('X-Device-Id', 'citizen-social-2');
+    expect(saveRes.status).toBe(200);
+    expect(saveRes.body.data.hasSaved).toBe(true);
+
+    const savedFeed = await request(app)
+      .get('/api/v1/social/feed?tab=saved')
+      .set('X-Device-Id', 'citizen-social-2');
+    expect(savedFeed.status).toBe(200);
+    expect(savedFeed.body.data.some((p) => p.id === postId)).toBe(true);
+
+    const commentRes = await request(app)
+      .post(`/api/v1/social/posts/${postId}/comments`)
+      .set('X-Device-Id', 'citizen-social-2')
+      .send({ authorName: 'Sita', content: 'Great civic effort!' });
+    expect(commentRes.status).toBe(201);
+    expect(commentRes.body.data.commentsCount).toBe(1);
+
+    const followRes = await request(app)
+      .post('/api/v1/social/follow')
+      .set('X-Device-Id', 'citizen-social-2')
+      .send({ targetHandle: '@kiran_civic', targetName: 'Kiranmai' });
+    expect(followRes.status).toBe(200);
+    expect(followRes.body.data.isFollowing).toBe(true);
+
+    const followingFeed = await request(app)
+      .get('/api/v1/social/feed?tab=following')
+      .set('X-Device-Id', 'citizen-social-2');
+    expect(followingFeed.status).toBe(200);
+    expect(followingFeed.body.data.some((p) => p.authorHandle === '@kiran_civic')).toBe(true);
+
+    const profileRes = await request(app)
+      .get('/api/v1/social/profile/@kiran_civic')
+      .set('X-Device-Id', 'citizen-social-2');
+    expect(profileRes.status).toBe(200);
+    expect(profileRes.body.data.followersCount).toBe(1);
+    expect(profileRes.body.data.isFollowing).toBe(true);
+
+    const exploreRes = await request(app).get('/api/v1/social/feed?tab=explore&search=Hyderabad');
+    expect(exploreRes.status).toBe(200);
+    expect(exploreRes.body.data.some((p) => p.id === postId)).toBe(true);
+
+    // Live Stream start, fetch, and end
+    const startLive = await request(app)
+      .post('/api/v1/social/live/start')
+      .set('X-Device-Id', 'citizen-social-1')
+      .send({ title: 'Townhall Live Stream', authorName: 'Kiranmai', castMode: 'IN_APP_LIVE' });
+    expect(startLive.status).toBe(201);
+    const liveId = startLive.body.data.id;
+
+    const liveList = await request(app).get('/api/v1/social/live');
+    expect(liveList.status).toBe(200);
+    expect(liveList.body.data.some((l) => l.id === liveId && l.isLive)).toBe(true);
+
+    const endLive = await request(app)
+      .post(`/api/v1/social/live/${liveId}/end`)
+      .set('X-Device-Id', 'citizen-social-1');
+    expect(endLive.status).toBe(200);
+    expect(endLive.body.data.isLive).toBe(false);
+
+    // Owner deletes post
+    const delRes = await request(app)
+      .delete(`/api/v1/social/posts/${postId}`)
+      .set('X-Device-Id', 'citizen-social-1');
+    expect(delRes.status).toBe(200);
+  });
 });

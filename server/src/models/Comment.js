@@ -7,7 +7,7 @@ const commentSchema = new mongoose.Schema(
     authorName: { type: String, trim: true, default: 'Citizen' },
     resourceType: {
       type: String,
-      enum: ['SURVEY', 'POLL', 'VIDEO', 'NEWS', 'BROADCAST'],
+      enum: ['SURVEY', 'POLL', 'VIDEO', 'NEWS', 'BROADCAST', 'SOCIAL_POST'],
       required: true,
       index: true
     },

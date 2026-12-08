@@ -28,6 +28,8 @@ import {
   Globe
 } from 'lucide-react';
 import { startLiveBroadcast, endLiveBroadcast, getActiveBroadcast } from '../data/liveBroadcastStore';
+import { getSocketClient } from '../services/socketService';
+import { isYouTubeStreamUrl, getYouTubeEmbedUrl } from '../utils/streamUtils';
 
 export default function LiveStreamModal({ isOpen, onClose, presentDistrict, initialMode = 'conduct' }) {
   if (!isOpen) return null;
@@ -65,6 +67,120 @@ export default function LiveStreamModal({ isOpen, onClose, presentDistrict, init
   const videoRef = useRef(null);
   const mediaStreamRef = useRef(null);
   const chatBottomRef = useRef(null);
+  const peersRef = useRef(new Map());
+  const frameIntervalRef = useRef(null);
+
+  const stopAllCasting = () => {
+    if (frameIntervalRef.current) {
+      clearInterval(frameIntervalRef.current);
+      frameIntervalRef.current = null;
+    }
+    for (const pc of peersRef.current.values()) {
+      try { pc.close(); } catch {}
+    }
+    peersRef.current.clear();
+    const sock = getSocketClient();
+    if (sock) sock.emit('live:caster-stop');
+  };
+
+  // Socket.IO WebRTC + Frame Relay Broadcaster when broadcasting in-app
+  useEffect(() => {
+    const isInAppCast = isBroadcasting && !youtubeStreamUrl.trim();
+    if (!isInAppCast) {
+      stopAllCasting();
+      return undefined;
+    }
+    const sock = getSocketClient();
+    if (!sock) return undefined;
+
+    sock.emit('live:caster-start', { title: streamTitle, host: 'Now9 Prime Host' });
+
+    const onViewerJoined = async ({ viewerSocketId }) => {
+      if (!viewerSocketId || !mediaStreamRef.current) return;
+      try {
+        const pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+        });
+        peersRef.current.set(viewerSocketId, pc);
+        mediaStreamRef.current.getTracks().forEach((track) => pc.addTrack(track, mediaStreamRef.current));
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) {
+            sock.emit('live:ice-candidate', { targetSocketId: viewerSocketId, candidate: ev.candidate });
+          }
+        };
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        sock.emit('live:webrtc-offer', { targetSocketId: viewerSocketId, sdp: pc.localDescription });
+      } catch {}
+    };
+
+    const onAnswer = async ({ fromSocketId, sdp }) => {
+      const pc = peersRef.current.get(fromSocketId);
+      if (pc && sdp) {
+        try { await pc.setRemoteDescription(new RTCSessionDescription(sdp)); } catch {}
+      }
+    };
+
+    const onIce = async ({ fromSocketId, candidate }) => {
+      const pc = peersRef.current.get(fromSocketId);
+      if (pc && candidate) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+      }
+    };
+
+    sock.on('live:viewer-joined', onViewerJoined);
+    sock.on('live:webrtc-answer', onAnswer);
+    sock.on('live:ice-candidate', onIce);
+
+    // Lightweight live JPEG frame pulse fallback (works across strict corporate firewalls/NAT)
+    const canvas = document.createElement('canvas');
+    canvas.width = 480;
+    canvas.height = 270;
+    const ctx = canvas.getContext('2d');
+    frameIntervalRef.current = setInterval(() => {
+      if (videoRef.current && videoRef.current.readyState >= 2 && ctx) {
+        try {
+          ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
+          const imageData = canvas.toDataURL('image/jpeg', 0.55);
+          sock.emit('live:frame', { imageData, ts: Date.now() });
+        } catch {}
+      }
+    }, 800);
+
+    return () => {
+      sock.off('live:viewer-joined', onViewerJoined);
+      sock.off('live:webrtc-answer', onAnswer);
+      sock.off('live:ice-candidate', onIce);
+      stopAllCasting();
+    };
+  }, [isBroadcasting, youtubeStreamUrl, streamTitle]);
+
+  const toggleScreenShare = async () => {
+    if (isScreenSharing) {
+      setIsScreenSharing(false);
+      await startCamera();
+      return;
+    }
+    try {
+      if (navigator.mediaDevices?.getDisplayMedia) {
+        const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+        stopCamera();
+        mediaStreamRef.current = displayStream;
+        if (videoRef.current) videoRef.current.srcObject = displayStream;
+        setIsScreenSharing(true);
+        setIsCameraOn(true);
+        const track = displayStream.getVideoTracks()[0];
+        if (track) {
+          track.onended = () => {
+            setIsScreenSharing(false);
+            startCamera();
+          };
+        }
+      }
+    } catch {
+      setCameraError('Screen share cancelled or unavailable in this browser.');
+    }
+  };
 
   // Camera stream setup
   useEffect(() => {
@@ -255,8 +371,17 @@ export default function LiveStreamModal({ isOpen, onClose, presentDistrict, init
             {/* Live Stream Viewport */}
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/60 pointer-events-none z-10"></div>
 
-            {/* Video element or active studio feed */}
-            {streamMode === 'conduct' && isCameraOn && mediaStreamRef.current ? (
+            {/* Video element, YouTube Embed, or active studio feed */}
+            {youtubeStreamUrl.trim() && isYouTubeStreamUrl(youtubeStreamUrl) ? (
+              <iframe
+                src={getYouTubeEmbedUrl(youtubeStreamUrl, { autoplay: true, muted: true })}
+                title={streamTitle}
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowFullScreen
+                className="absolute inset-0 w-full h-full border-0 z-10"
+              />
+            ) : streamMode === 'conduct' && isCameraOn && mediaStreamRef.current ? (
               <video
                 ref={videoRef}
                 autoPlay
@@ -350,13 +475,13 @@ export default function LiveStreamModal({ isOpen, onClose, presentDistrict, init
                     </button>
 
                     <button
-                      onClick={() => setIsScreenSharing(!isScreenSharing)}
+                      onClick={toggleScreenShare}
                       className={`p-2.5 rounded-xl border transition-all ${
                         isScreenSharing
                           ? 'bg-brand-500 text-white border-brand-400'
                           : 'bg-slate-800 text-white border-slate-700 hover:bg-slate-700'
                       }`}
-                      title="Share Screen"
+                      title="Share Screen (In-App Live Cast)"
                     >
                       <Monitor className="w-4 h-4" />
                     </button>
@@ -375,12 +500,14 @@ export default function LiveStreamModal({ isOpen, onClose, presentDistrict, init
                         />
                         <button
                           onClick={() => {
+                            const url = youtubeStreamUrl.trim();
                             startLiveBroadcast({
                               title: streamTitle,
                               host: 'Now9 Prime Host',
                               constituency: 'Global (All Constituencies)',
                               isGlobal: true,
-                              videoUrl: youtubeStreamUrl.trim()
+                              videoUrl: url,
+                              castMode: url ? (isYouTubeStreamUrl(url) ? 'YOUTUBE' : 'MP4') : 'IN_APP_LIVE'
                             });
                             setIsBroadcasting(true);
                         }}

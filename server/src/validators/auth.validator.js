@@ -95,3 +95,12 @@ export const updatePreferencesSchema = {
     inAppNotifications: z.boolean().optional()
   })
 };
+
+export const googleAuthSchema = {
+  body: z.object({
+    credential: z.string().min(10).optional(),
+    accessToken: z.string().min(10).optional()
+  }).refine((val) => Boolean(val.credential || val.accessToken), {
+    message: 'Google credential or accessToken is required'
+  })
+};

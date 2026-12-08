@@ -1,4 +1,5 @@
 import { env } from '../config/env.js';
+import { isMailConfigured } from '../config/mail.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendSuccess } from '../utils/response.js';
 import * as authService from '../services/auth.service.js';
@@ -111,6 +112,26 @@ export const resetPassword = asyncHandler(async (req, res) => {
   await authService.resetUserPassword(req.body, req);
   clearRefreshCookie(res);
   return sendSuccess(res, { message: 'Password reset successfully' });
+});
+
+export const getAuthConfig = asyncHandler(async (_req, res) => {
+  return sendSuccess(res, {
+    data: {
+      googleEnabled: Boolean(env.GOOGLE_CLIENT_ID),
+      googleClientId: env.GOOGLE_CLIENT_ID || '',
+      smtpConfigured: isMailConfigured()
+    }
+  });
+});
+
+export const googleAuth = asyncHandler(async (req, res) => {
+  const { user, accessToken, refreshToken, isNewUser } = await authService.loginOrRegisterWithGoogle(req.body, req);
+  setRefreshCookie(res, refreshToken);
+  return sendSuccess(res, {
+    statusCode: isNewUser ? 201 : 200,
+    message: isNewUser ? 'Google account registered successfully' : 'Signed in with Google',
+    data: { user, accessToken, refreshToken, isNewUser }
+  });
 });
 
 export const getMe = asyncHandler(async (req, res) => {

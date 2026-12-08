@@ -15,6 +15,13 @@ router.post(
   validateRequest(newsController.createNewsSchema),
   newsController.createNews
 );
+router.patch(
+  '/:id',
+  authenticate,
+  authorizeRoles(ROLES.SUPER_ADMIN, ROLES.ADMIN),
+  validateRequest(newsController.updateNewsSchema),
+  newsController.updateNews
+);
 router.delete(
   '/:id',
   authenticate,

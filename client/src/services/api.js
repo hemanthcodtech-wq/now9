@@ -180,7 +180,18 @@ export async function apiRequest(path, options = {}) {
 
     const json = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const err = new Error(json.message || json.error || `API Error: ${response.status}`);
+      let message = json.message || json.error || `API Error: ${response.status}`;
+      if (Array.isArray(json.errors) && json.errors.length > 0) {
+        const detail = json.errors
+          .map((e) => {
+            const field = String(e.field || '').replace(/^body\./, '').trim();
+            return field ? `${field}: ${e.message}` : e.message;
+          })
+          .filter(Boolean)
+          .join(' • ');
+        if (detail) message = detail;
+      }
+      const err = new Error(message);
       err.status = response.status;
       err.code = json.code;
       err.errors = json.errors;

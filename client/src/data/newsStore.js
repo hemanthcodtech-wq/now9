@@ -98,6 +98,39 @@ export function deleteNewsItem(id) {
   return updated;
 }
 
+export async function updateNewsItem(id, updates) {
+  if (typeof window === 'undefined' || !id) return null;
+  const updated = getPublishedNews().map((item) => {
+    if (String(item.id) !== String(id)) return item;
+    const nextCategory = updates.category || item.category;
+    return {
+      ...item,
+      ...updates,
+      category: nextCategory,
+      tag: updates.tag || (nextCategory === 'Elections 2026' ? 'Breaking' : nextCategory),
+      img: updates.img !== undefined ? (updates.img || '/assets/news_debate_studio.jpg') : item.img
+    };
+  });
+  try {
+    localStorage.setItem(NEWS_STORAGE_KEY, JSON.stringify(updated));
+    window.dispatchEvent(new CustomEvent(NEWS_EVENT, { detail: { type: 'updated', id, list: updated } }));
+  } catch {}
+  try {
+    const res = await publicService.updateNews(id, {
+      ...(updates.title !== undefined ? { title: updates.title } : {}),
+      ...(updates.category !== undefined ? { category: updates.category, district: updates.category } : {}),
+      ...(updates.summary !== undefined ? { summary: updates.summary } : {}),
+      ...(updates.content !== undefined ? { content: updates.content } : {}),
+      ...(updates.img !== undefined ? { thumbnailUrl: updates.img || '/assets/news_debate_studio.jpg' } : {})
+    });
+    await syncNewsFromServer();
+    return res?.data || null;
+  } catch (err) {
+    console.warn('[NewsStore] Server update failed:', err.message);
+    return null;
+  }
+}
+
 export async function syncNewsFromServer() {
   if (typeof window === 'undefined') return null;
   try {
@@ -140,7 +173,9 @@ export function subscribeNews(callback) {
   window.addEventListener(NEWS_EVENT, handler);
   window.addEventListener('storage', handler);
   syncNewsFromServer();
+  const pollTimer = setInterval(syncNewsFromServer, 12000);
   return () => {
+    clearInterval(pollTimer);
     window.removeEventListener(NEWS_EVENT, handler);
     window.removeEventListener('storage', handler);
   };

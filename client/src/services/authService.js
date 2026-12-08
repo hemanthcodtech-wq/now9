@@ -21,6 +21,21 @@ export const authService = {
     return res.data;
   },
 
+  async getAuthConfig() {
+    const res = await api.get('/auth/config');
+    return res.data;
+  },
+
+  async googleAuth(payload) {
+    const res = await api.post('/auth/google', payload);
+    if (res.data?.accessToken) setStoredAuth(res.data);
+    return res.data;
+  },
+
+  async forgotPassword(email) {
+    return api.post('/auth/forgot-password', { email });
+  },
+
   async sendOtp(mobileNumber) {
     const res = await api.post('/auth/otp/send', { mobileNumber });
     return res.data;

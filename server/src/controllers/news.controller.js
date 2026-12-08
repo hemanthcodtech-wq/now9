@@ -25,6 +25,22 @@ export const createNewsSchema = {
   })
 };
 
+export const updateNewsSchema = {
+  body: z.object({
+    title: z.string().trim().min(3).max(300).optional(),
+    summary: z.string().trim().max(2000).optional(),
+    content: z.string().trim().max(10000).optional(),
+    tag: z.string().trim().max(50).optional(),
+    category: z.string().trim().max(80).optional(),
+    district: z.string().trim().max(80).optional(),
+    state: z.string().trim().max(80).optional(),
+    source: z.string().trim().max(120).optional(),
+    thumbnailUrl: z.string().optional(),
+    isBreaking: z.boolean().optional(),
+    weight: z.number().int().min(0).max(100).optional()
+  })
+};
+
 const TAG_COLORS = {
   Breaking: 'bg-red-500/20 text-red-400 border-red-500/30',
   Mahabubnagar: 'bg-amber-500/20 text-amber-300 border-amber-400/30',
@@ -109,6 +125,7 @@ export const deleteNews = asyncHandler(async (req, res) => {
   const item = await NewsItem.findByIdAndDelete(req.params.id);
   if (!item) throw new NotFoundError('News item not found');
   await Promise.all([cacheStore.del('public:home'), cacheStore.clearPrefix('admin:dashboard:')]);
+  emitSocketEvent('public', 'news:published', { deletedId: req.params.id });
   await recordAuditLog({
     actorId: req.user._id,
     actorRole: req.user.role,
@@ -118,4 +135,34 @@ export const deleteNews = asyncHandler(async (req, res) => {
     req
   });
   return sendSuccess(res, { message: 'News deleted' });
+});
+
+export const updateNews = asyncHandler(async (req, res) => {
+  const existing = await NewsItem.findById(req.params.id);
+  if (!existing) throw new NotFoundError('News item not found');
+
+  const nextCategory = req.body.category || existing.category;
+  const nextIsBreaking = req.body.isBreaking ?? (nextCategory === 'Elections 2026' ? true : existing.isBreaking);
+  const nextTag = req.body.tag || (nextIsBreaking ? 'Breaking' : nextCategory);
+
+  Object.assign(existing, req.body, {
+    category: nextCategory,
+    isBreaking: nextIsBreaking,
+    tag: nextTag,
+    tagColor: TAG_COLORS[nextTag] || TAG_COLORS[nextCategory] || existing.tagColor
+  });
+  await existing.save();
+
+  await Promise.all([cacheStore.del('public:home'), cacheStore.clearPrefix('admin:dashboard:')]);
+  emitSocketEvent('public', 'news:published', existing);
+  await recordAuditLog({
+    actorId: req.user._id,
+    actorRole: req.user.role,
+    action: 'NEWS_UPDATED',
+    resourceType: 'NEWS',
+    resourceId: existing._id,
+    req
+  });
+
+  return sendSuccess(res, { message: 'News updated', data: existing });
 });

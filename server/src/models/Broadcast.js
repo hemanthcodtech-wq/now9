@@ -24,6 +24,11 @@ const broadcastSchema = new mongoose.Schema(
       type: String,
       default: 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4'
     },
+    castMode: {
+      type: String,
+      enum: ['YOUTUBE', 'MP4', 'IN_APP_LIVE'],
+      default: 'MP4'
+    },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
   },
   { timestamps: true }

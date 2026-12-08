@@ -68,7 +68,56 @@ export function initSockets(httpServer) {
       }
     });
 
-    socket.on('disconnect', () => {});
+    // In-App Live Casting (WebRTC peer signaling + 1fps live keyframe relay fallback)
+    socket.on('live:caster-start', (meta = {}) => {
+      socket.data.isLiveCaster = true;
+      socket.join('live-broadcaster');
+      ioInstance.to('public').emit('live:caster-active', {
+        casterSocketId: socket.id,
+        title: meta.title || '',
+        host: meta.host || 'Now9 Studio'
+      });
+    });
+
+    socket.on('live:caster-stop', () => {
+      socket.data.isLiveCaster = false;
+      socket.leave('live-broadcaster');
+      ioInstance.to('public').emit('live:caster-ended', { casterSocketId: socket.id });
+    });
+
+    socket.on('live:viewer-join', () => {
+      ioInstance.to('live-broadcaster').emit('live:viewer-joined', { viewerSocketId: socket.id });
+    });
+
+    socket.on('live:webrtc-offer', ({ targetSocketId, sdp }) => {
+      if (targetSocketId && sdp) {
+        ioInstance.to(targetSocketId).emit('live:webrtc-offer', { fromSocketId: socket.id, sdp });
+      }
+    });
+
+    socket.on('live:webrtc-answer', ({ targetSocketId, sdp }) => {
+      if (targetSocketId && sdp) {
+        ioInstance.to(targetSocketId).emit('live:webrtc-answer', { fromSocketId: socket.id, sdp });
+      }
+    });
+
+    socket.on('live:ice-candidate', ({ targetSocketId, candidate }) => {
+      if (targetSocketId && candidate) {
+        ioInstance.to(targetSocketId).emit('live:ice-candidate', { fromSocketId: socket.id, candidate });
+      }
+    });
+
+    socket.on('live:frame', (framePayload) => {
+      if (framePayload?.imageData) {
+        socket.to('public').emit('live:frame', framePayload);
+      }
+    });
+
+    socket.on('disconnect', () => {
+      if (socket.data?.isLiveCaster) {
+        ioInstance.to('public').emit('live:caster-ended', { casterSocketId: socket.id });
+      }
+    });
   });
 
   logger.info('Socket.IO server initialized');

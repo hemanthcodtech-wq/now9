@@ -55,10 +55,12 @@ import {
   Landmark,
   LayoutDashboard,
   LogOut,
-  ChevronDown
+  ChevronDown,
+  Pencil
 } from 'lucide-react';
 import LiveStreamModal from './LiveStreamModal';
 import { getStoredBallotData, recordLiveBallot, resetAllBallotsToZero, syncBallotsFromServer, VOTE_CAST_EVENT } from '../data/voteStore';
+import { invalidateApiGetCache } from '../services/api';
 import { authService } from '../services/authService';
 import { adminService } from '../services/adminService';
 import { surveyService, pollService } from '../services/surveyService';
@@ -79,6 +81,7 @@ import {
 import { 
   getPublishedNews, 
   publishNewsItem, 
+  updateNewsItem,
   deleteNewsItem, 
   subscribeNews 
 } from '../data/newsStore';
@@ -211,6 +214,13 @@ export default function NowNineAdminDashboard({
         setAdminAuditLogs(auditRes.value.data);
       }
 
+      adminService
+        .getSmtpStatus()
+        .then((res) => {
+          if (res?.data) setSmtpStatus(res.data);
+        })
+        .catch(() => {});
+
       if (constRes.status === 'fulfilled' && Array.isArray(constRes.value?.data)) {
         setDbConstituencies(constRes.value.data);
       }
@@ -323,7 +333,11 @@ export default function NowNineAdminDashboard({
   const [selectedDebateConstituency, setSelectedDebateConstituency] = useState('Mahabubnagar');
   const [debateHostName, setDebateHostName] = useState('Now9 Prime Editor');
   const [streamVideoUrl, setStreamVideoUrl] = useState('');
+  const [broadcastCastType, setBroadcastCastType] = useState('YOUTUBE'); // 'YOUTUBE' | 'IN_APP_LIVE'
   const [previewRecordedModal, setPreviewRecordedModal] = useState(null);
+  const [smtpStatus, setSmtpStatus] = useState(null);
+  const [testEmailAddress, setTestEmailAddress] = useState('');
+  const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [liveDuration, setLiveDuration] = useState(0);
@@ -368,18 +382,31 @@ export default function NowNineAdminDashboard({
   };
 
   const handleStartConductLive = () => {
+    const isInApp = broadcastCastType === 'IN_APP_LIVE';
+    const url = isInApp ? '' : streamVideoUrl.trim();
+    if (!isInApp && !url) {
+      showToast('⚠️ Paste a YouTube Live / Stream URL or switch to In-App Live Casting.');
+      return;
+    }
     const broadcast = startLiveBroadcast({
       title: customDebateTitle.trim() || '2026 ఎన్నికలు: ఎవరికి అవకాశాలు?',
       host: debateHostName.trim() || 'Now9 Prime Editor',
       constituency: 'Global (All Constituencies)',
       isGlobal: true,
-      videoUrl: streamVideoUrl.trim()
+      videoUrl: url,
+      castMode: isInApp ? 'IN_APP_LIVE' : isYouTubeStreamUrl(url) ? 'YOUTUBE' : 'MP4'
     });
     setActiveBroadcast(broadcast);
+    if (isInApp) {
+      setLiveStreamModalMode('conduct');
+      setIsLiveStreamModalOpen(true);
+    }
     showToast(
-      isYouTubeStreamUrl(streamVideoUrl)
-        ? '🔴 YouTube Live Broadcast is now ON AIR on your website!'
-        : '🔴 LIVE Broadcast is now ON AIR! Visible to ALL users across AP & Telangana.'
+      isInApp
+        ? '🎥 In-App Camera / Screen Live Cast started! Keep studio open while streaming.'
+        : isYouTubeStreamUrl(url)
+          ? '🔴 YouTube Live Broadcast is now ON AIR on your website!'
+          : '🔴 LIVE Broadcast is now ON AIR! Visible to ALL users across AP & Telangana.'
     );
   };
 
@@ -1325,9 +1352,11 @@ export default function NowNineAdminDashboard({
       setNewAdminVidTitle('');
       setNewAdminVidUrl('');
       setNewAdminVidCaption('');
-      await syncCommonTalksFromServer();
+      invalidateApiGetCache('/videos');
+      const freshVids = await syncCommonTalksFromServer();
+      if (Array.isArray(freshVids)) setCommonTalksVideos(freshVids);
       await loadAdminBackendData();
-      showToast('🎬 Video published live to Citizens!');
+      showToast('🎬 Video published! Live on Citizen Shorts & Common Talks.');
     } catch (err) {
       showToast(`⚠️ ${err.message || 'Unable to publish video'}`);
     }
@@ -1346,6 +1375,22 @@ export default function NowNineAdminDashboard({
   const [quickNewsContent, setQuickNewsContent] = useState('');
   const [quickNewsImg, setQuickNewsImg] = useState('');
   const [quickNewsCategory, setQuickNewsCategory] = useState('Almasguda');
+  const [editingNewsItem, setEditingNewsItem] = useState(null);
+
+  const handleSaveEditedNews = async (e) => {
+    e.preventDefault();
+    if (!editingNewsItem?.id || !editingNewsItem.title?.trim()) return;
+    await updateNewsItem(editingNewsItem.id, {
+      title: editingNewsItem.title.trim(),
+      category: editingNewsItem.category || 'Telangana',
+      summary: editingNewsItem.summary || '',
+      content: editingNewsItem.content || '',
+      img: editingNewsItem.img || ''
+    });
+    setNewsFeed(getPublishedNews());
+    setEditingNewsItem(null);
+    showToast('✅ News article updated & synced live!');
+  };
 
   const handleQuickNewsSubmit = (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -3057,42 +3102,78 @@ export default function NowNineAdminDashboard({
                       </div>
                     </div>
 
-                    {/* YouTube Live / Stream URL Input */}
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs font-bold text-gray-300">
-                          YouTube Live / Video Stream URL (Go Live on Website)
-                        </label>
+                    {/* Broadcast Source Mode Switcher */}
+                    <div className="flex items-center gap-2 p-1 rounded-xl bg-[#12121A] border border-[#222232] w-fit">
+                      <button
+                        type="button"
+                        onClick={() => setBroadcastCastType('YOUTUBE')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                          broadcastCastType === 'YOUTUBE'
+                            ? 'bg-red-600 text-white shadow'
+                            : 'text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        📺 YouTube / Stream URL
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBroadcastCastType('IN_APP_LIVE')}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
+                          broadcastCastType === 'IN_APP_LIVE'
+                            ? 'bg-amber-500 text-black shadow font-black'
+                            : 'text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        🎥 In-App Live Casting (Camera / Screen)
+                      </button>
+                    </div>
+
+                    {broadcastCastType === 'YOUTUBE' ? (
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-xs font-bold text-gray-300">
+                            YouTube Live / Video Stream URL (Go Live on Website)
+                          </label>
+                          {isYouTubeStreamUrl(streamVideoUrl) && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-400/40 text-[10px] font-black">
+                              ▶ YouTube Stream Connected ✓
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="url"
+                          value={streamVideoUrl}
+                          onChange={(e) => setStreamVideoUrl(e.target.value)}
+                          placeholder="Paste YouTube Live / Watch / Share URL (e.g. https://www.youtube.com/live/VIDEO_ID or https://youtu.be/...)"
+                          className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-red-500 font-mono"
+                        />
+                        <p className="text-[10px] text-gray-400 mt-1">
+                          Supports YouTube Live (`youtube.com/live/...`), YouTube Watch/Share (`youtube.com/watch?v=...`, `youtu.be/...`), or direct MP4 URL.
+                        </p>
                         {isYouTubeStreamUrl(streamVideoUrl) && (
-                          <span className="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-400/40 text-[10px] font-black">
-                            ▶ YouTube Stream Connected ✓
-                          </span>
+                          <div className="mt-2 flex items-center gap-3 p-2 rounded-xl bg-[#12121A] border border-red-500/30">
+                            <img
+                              src={getYouTubeThumbnailUrl(streamVideoUrl)}
+                              alt="YouTube Preview"
+                              className="w-24 h-14 object-cover rounded-lg border border-white/10 shrink-0"
+                            />
+                            <div className="text-[11px] text-gray-300">
+                              <span className="font-bold text-white block">Ready to embed live on Citizen Website</span>
+                              <span className="text-emerald-400 text-[10px]">Clicking Go Live plays this YouTube stream in `/debate-detail` &amp; Home Live On.</span>
+                            </div>
+                          </div>
                         )}
                       </div>
-                      <input
-                        type="url"
-                        value={streamVideoUrl}
-                        onChange={(e) => setStreamVideoUrl(e.target.value)}
-                        placeholder="Paste YouTube Live / Watch / Share URL (e.g. https://www.youtube.com/live/VIDEO_ID or https://youtu.be/...)"
-                        className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-red-500 font-mono"
-                      />
-                      <p className="text-[10px] text-gray-400 mt-1">
-                        Supports YouTube Live (`youtube.com/live/...`), YouTube Watch/Share (`youtube.com/watch?v=...`, `youtu.be/...`), or direct MP4 URL. Leave blank to use the studio feed.
-                      </p>
-                      {isYouTubeStreamUrl(streamVideoUrl) && (
-                        <div className="mt-2 flex items-center gap-3 p-2 rounded-xl bg-[#12121A] border border-red-500/30">
-                          <img
-                            src={getYouTubeThumbnailUrl(streamVideoUrl)}
-                            alt="YouTube Preview"
-                            className="w-24 h-14 object-cover rounded-lg border border-white/10 shrink-0"
-                          />
-                          <div className="text-[11px] text-gray-300">
-                            <span className="font-bold text-white block">Ready to embed live on Citizen Website</span>
-                            <span className="text-emerald-400 text-[10px]">Clicking Go Live will play this YouTube stream in `/debate-detail` &amp; Home Live On.</span>
-                          </div>
+                    ) : (
+                      <div className="p-3.5 rounded-xl bg-[#12121A] border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="text-xs text-gray-300">
+                          <span className="font-black text-amber-300 block">🎥 Live In-App WebRTC Camera / Screen Casting</span>
+                          <span className="text-[11px] text-gray-400">
+                            Streams your webcam or shared screen directly to citizen devices via WebRTC &amp; Socket.IO without needing YouTube.
+                          </span>
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    )}
 
                     {/* Quick Preset Topics */}
                     <div className="flex items-center gap-1.5 flex-wrap">
@@ -3737,7 +3818,24 @@ export default function NowNineAdminDashboard({
                         <span className="text-[10px] text-gray-500 mt-0.5 block">{item.time} • {item.reads || (item.views + ' readers')}</span>
                       </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingNewsItem({
+                              id: item.id,
+                              title: item.title || '',
+                              category: item.category || 'Telangana',
+                              summary: item.summary || '',
+                              content: item.content || item.summary || '',
+                              img: item.img || ''
+                            })
+                          }
+                          className="p-1.5 rounded-lg text-gray-300 hover:text-amber-300 hover:bg-white/5 cursor-pointer"
+                          title="Edit News Article"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -4317,6 +4415,50 @@ export default function NowNineAdminDashboard({
                   </button>
                 </div>
               </div>
+
+              {/* SMTP Email & Google OAuth Diagnostics */}
+              <div className="p-4 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <h3 className="font-extrabold text-sm text-white">📧 SMTP Email Delivery &amp; Google Sign-In Status</h3>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      {smtpStatus?.configured
+                        ? `SMTP Host: ${smtpStatus.host}:${smtpStatus.port} (${smtpStatus.verified ? 'Verified ✓' : 'Check credentials'}) • From: ${smtpStatus.from}`
+                        : 'Configure SMTP_HOST, SMTP_USER, SMTP_PASS in server env for verification & password-reset emails.'}
+                    </p>
+                    <p className="text-[11px] text-amber-300 mt-0.5">
+                      Google Sign-In / Sign-Up: {smtpStatus?.googleOAuthConfigured ? 'Enabled ✓' : 'Set GOOGLE_CLIENT_ID in server & client env to activate'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="email"
+                    value={testEmailAddress}
+                    onChange={(e) => setTestEmailAddress(e.target.value)}
+                    placeholder="Recipient email for SMTP test (e.g. your@gmail.com)"
+                    className="flex-1 bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={isSendingTestEmail}
+                    onClick={async () => {
+                      setIsSendingTestEmail(true);
+                      try {
+                        const res = await adminService.sendTestEmail(testEmailAddress.trim() || undefined);
+                        showToast(`✅ ${res?.message || 'Test email sent!'}`);
+                      } catch (err) {
+                        showToast(`⚠️ ${err.message || 'SMTP test failed'}`);
+                      } finally {
+                        setIsSendingTestEmail(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-black font-extrabold text-xs cursor-pointer disabled:opacity-60"
+                  >
+                    {isSendingTestEmail ? 'Sending...' : 'Send Test Email'}
+                  </button>
+                </div>
+              </div>
             </div>
           )}
 
@@ -4708,6 +4850,115 @@ export default function NowNineAdminDashboard({
                   className="px-5 py-2 rounded-xl bg-[#F9C942] hover:bg-[#F5C754] text-black text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
                 >
                   {isSavingConstOptions ? 'Saving...' : 'Save Voting Options to Database'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit News Article Modal */}
+      {editingNewsItem && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-white rounded-3xl max-w-lg w-full text-gray-900 shadow-2xl p-6 space-y-4 border border-gray-200">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <h3 className="font-black text-base text-gray-900 flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-amber-600" />
+                <span>Edit News Article</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingNewsItem(null)}
+                className="text-gray-400 hover:text-gray-700 p-1 font-bold text-lg cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditedNews} className="space-y-3">
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Headline *</label>
+                <input
+                  type="text"
+                  value={editingNewsItem.title}
+                  onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, title: e.target.value }))}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-telugu"
+                  required
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Category</label>
+                  <select
+                    value={editingNewsItem.category}
+                    onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, category: e.target.value }))}
+                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs"
+                  >
+                    <option value="Mahabubnagar">Mahabubnagar</option>
+                    <option value="Hyderabad">Hyderabad</option>
+                    <option value="Telangana">Telangana State</option>
+                    <option value="Andhra Pradesh">Andhra Pradesh</option>
+                    <option value="Elections 2026">Elections 2026</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Image URL or Upload</label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="url"
+                      value={editingNewsItem.img}
+                      onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, img: e.target.value }))}
+                      className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-2 text-xs font-mono"
+                    />
+                    <label className="px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer shrink-0">
+                      <span>S3</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            uploadAdminAsset(file, 'news', 'DOCUMENT', (url) =>
+                              setEditingNewsItem((prev) => ({ ...prev, img: url }))
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Summary</label>
+                <input
+                  type="text"
+                  value={editingNewsItem.summary}
+                  onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, summary: e.target.value }))}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-telugu"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-gray-700 block mb-1">Full Article Content</label>
+                <textarea
+                  rows={4}
+                  value={editingNewsItem.content}
+                  onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, content: e.target.value }))}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-telugu resize-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <button
+                  type="button"
+                  onClick={() => setEditingNewsItem(null)}
+                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-xl bg-[#F9C942] hover:bg-[#F5C754] text-black text-xs font-extrabold shadow-sm cursor-pointer"
+                >
+                  Save Changes
                 </button>
               </div>
             </form>

@@ -29,6 +29,8 @@ router.delete('/activity', adminController.clearActivity);
 
 router.get('/settings', adminController.getSettings);
 router.patch('/settings', validateRequest(adminController.updateSettingsSchema), adminController.updateSettings);
+router.get('/smtp/status', adminController.getSmtpStatus);
+router.post('/smtp/test', validateRequest(adminController.testSmtpSchema), adminController.sendSmtpTestEmail);
 
 router.get('/contact-messages', adminController.listContactMessages);
 router.patch('/contact-messages/:id', validateRequest(adminController.updateContactMessageSchema), adminController.updateContactMessage);

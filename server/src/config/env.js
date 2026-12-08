@@ -55,7 +55,8 @@ const envSchema = z.object({
 
   SOCKET_ENABLED: z.string().transform((v) => v !== 'false').default('true'),
   REPORT_TIMEZONE: z.string().default('Asia/Kolkata'),
-  API_DOCS_ENABLED: z.string().transform((v) => v !== 'false').default('true')
+  API_DOCS_ENABLED: z.string().transform((v) => v !== 'false').default('true'),
+  GOOGLE_CLIENT_ID: z.string().trim().default('')
 });
 
 const parsed = envSchema.safeParse(process.env);

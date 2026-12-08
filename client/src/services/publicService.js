@@ -11,6 +11,7 @@ export const publicService = {
     return api.get(`/news${qs ? `?${qs}` : ''}`);
   },
   publishNews: (payload) => api.post('/news', payload),
+  updateNews: (id, payload) => api.patch(`/news/${id}`, payload),
   markNewsRead: (id) => api.post(`/news/${id}/read`, {}),
   deleteNews: (id) => api.del(`/news/${id}`),
 

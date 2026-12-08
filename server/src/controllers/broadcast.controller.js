@@ -15,6 +15,7 @@ export const startBroadcastSchema = {
     constituency: z.string().trim().max(120).optional(),
     videoUrl: z.string().optional(),
     thumbnailUrl: z.string().optional(),
+    castMode: z.enum(['YOUTUBE', 'MP4', 'IN_APP_LIVE']).optional(),
     isGlobal: z.boolean().optional()
   })
 };
@@ -43,6 +44,14 @@ export const startBroadcast = asyncHandler(async (req, res) => {
     { $set: { isLive: false, status: 'RECORDED', endedAt: new Date() } }
   );
 
+  const rawUrl = String(req.body.videoUrl || '').trim();
+  const isYt = /(?:youtube\.com|youtu\.be)/i.test(rawUrl);
+  const resolvedCastMode = req.body.castMode || (isYt ? 'YOUTUBE' : rawUrl ? 'MP4' : 'IN_APP_LIVE');
+  const resolvedVideoUrl =
+    resolvedCastMode === 'IN_APP_LIVE'
+      ? rawUrl
+      : rawUrl || 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4';
+
   const broadcast = await Broadcast.create({
     title: req.body.title,
     subtitle: req.body.subtitle || 'Now9 Live Stream • AP & Telangana',
@@ -53,10 +62,9 @@ export const startBroadcast = asyncHandler(async (req, res) => {
     status: 'LIVE',
     startedAt: new Date(),
     viewers: 1,
+    castMode: resolvedCastMode,
     thumbnailUrl: req.body.thumbnailUrl || '/assets/news_debate_studio.jpg',
-    videoUrl:
-      req.body.videoUrl ||
-      'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4',
+    videoUrl: resolvedVideoUrl,
     createdBy: req.user._id
   });
 

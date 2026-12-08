@@ -40,6 +40,8 @@ export const adminService = {
   },
   getSettings: () => api.get('/admin/settings'),
   updateSettings: (payload) => api.patch('/admin/settings', payload),
+  getSmtpStatus: () => api.get('/admin/smtp/status'),
+  sendTestEmail: (to) => api.post('/admin/smtp/test', to ? { to } : {}),
   listAuditLogs: () => api.get('/admin/audit-logs'),
   exportReport: (format = 'csv', type = 'ballots') =>
     api.get(`/admin/export?format=${format}&type=${type}`, { rawResponse: true })

@@ -51,7 +51,9 @@ import {
   uploadCommonTalksVideo, 
   likeCommonTalksVideo, 
   addCommentToCommonTalksVideo, 
-  subscribeCommonTalksVideos 
+  subscribeCommonTalksVideos,
+  setSelectedShortVideoId,
+  getSelectedShortVideoId
 } from '../data/commonTalksStore';
 import { 
   SURVEY_DATA, 
@@ -99,6 +101,7 @@ import { surveyService, pollService } from '../services/surveyService';
 import { publicService } from '../services/publicService';
 import { constituencyService } from '../services/constituencyService';
 import { isYouTubeStreamUrl, getYouTubeEmbedUrl, getYouTubeThumbnailUrl } from '../utils/streamUtils';
+import { getSocketClient } from '../services/socketService';
 import { ClientConstituencyIndex } from '../utils/dsaSearch';
 
 function mapDbConstituencyToLocation(c) {
@@ -446,82 +449,60 @@ export function ScreenLogin({
   isLocating = false,
   onDetectLiveGps = () => {}
 }) {
-  const [authMode, setAuthMode] = useState('otp'); // 'otp' | 'email' | 'register'
-  const [phoneNumber, setPhoneNumber] = useState('');
+  const [authMode, setAuthMode] = useState('email'); // 'email' | 'register' | 'forgot'
   const [emailInput, setEmailInput] = useState('');
   const [passwordInput, setPasswordInput] = useState('');
   const [fullNameInput, setFullNameInput] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
-  const [otpStep, setOtpStep] = useState(false);
-  const [otpValues, setOtpValues] = useState(['', '', '', '']);
-  const [resendTimer, setResendTimer] = useState(28);
+  const [googleClientId, setGoogleClientId] = useState(() => import.meta.env.VITE_GOOGLE_CLIENT_ID || '');
   const [toastMessage, setToastMessage] = useState(null);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
   const [localLocating, setLocalLocating] = useState(false);
 
   const activeLocating = isLocating || localLocating;
 
+  useEffect(() => {
+    authService
+      .getAuthConfig()
+      .then((cfg) => {
+        if (cfg?.googleClientId && !googleClientId) {
+          setGoogleClientId(cfg.googleClientId);
+        }
+      })
+      .catch(() => {});
+  }, [googleClientId]);
+
   const showToast = (msg) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2500);
-  };
-
-  const handleSendOtp = async (e) => {
-    e.preventDefault();
-    if (phoneNumber.length >= 10) {
-      setOtpValues(['', '', '', '']);
-      try {
-        const res = await authService.sendOtp(phoneNumber);
-        if (res?.devOtp && String(res.devOtp).length === 4) {
-          showToast(`OTP ${res.devOtp} sent to +91 ${phoneNumber}!`);
-        } else {
-          showToast(`OTP sent to +91 ${phoneNumber}!`);
-        }
-        setOtpStep(true);
-      } catch (err) {
-        showToast(`⚠️ ${err.message || 'Failed to send OTP'}`);
-      }
-    }
-  };
-
-  const handleResendOtp = async () => {
-    setResendTimer(30);
-    setOtpValues(['', '', '', '']);
-    try {
-      const res = await authService.sendOtp(phoneNumber);
-      if (res?.devOtp && String(res.devOtp).length === 4) {
-        showToast(`New OTP ${res.devOtp} resent to +91 ${phoneNumber}!`);
-      } else {
-        showToast(`New OTP resent to +91 ${phoneNumber}!`);
-      }
-    } catch (err) {
-      showToast(`⚠️ ${err.message || 'Failed to resend OTP'}`);
-    }
-  };
-
-  const handleVerify = async (e) => {
-    e.preventDefault();
-    const otpCode = otpValues.join('');
-    if (otpCode.length < 4) {
-      showToast('⚠️ Please enter the 4-digit OTP code');
-      return;
-    }
-    try {
-      await authService.verifyOtp({
-        mobileNumber: phoneNumber,
-        otp: otpCode,
-        location: currentLocation || undefined
-      });
-      recordCitizenLogin({ location: currentLocation, userPhone: phoneNumber, method: 'Mobile OTP' });
-      showToast(`Verified! Welcome from ${currentLocation?.assembly || currentLocation?.locality || 'NowNine'}.`);
-      setTimeout(() => onLoginSuccess(), 400);
-    } catch (err) {
-      showToast(`⚠️ ${err.message || 'Incorrect or expired OTP'}`);
-    }
+    setTimeout(() => setToastMessage(null), 3200);
   };
 
   const handleEmailAuth = async (e) => {
     e.preventDefault();
+    if (authMode === 'forgot') {
+      if (!emailInput.trim()) return;
+      setAuthBusy(true);
+      try {
+        await authService.forgotPassword(emailInput.trim());
+        showToast('✅ Password reset link sent if account exists (check your inbox).');
+        setAuthMode('email');
+      } catch (err) {
+        showToast(`⚠️ ${err.message || 'Unable to send reset email'}`);
+      } finally {
+        setAuthBusy(false);
+      }
+      return;
+    }
+    if (authMode === 'register') {
+      if (fullNameInput.trim().length < 2) {
+        showToast('⚠️ Please enter your full name (at least 2 characters)');
+        return;
+      }
+      if (passwordInput.length < 8) {
+        showToast('⚠️ Password must be at least 8 characters');
+        return;
+      }
+    }
     setAuthBusy(true);
     try {
       const data = authMode === 'register'
@@ -548,10 +529,61 @@ export function ScreenLogin({
     }
   };
 
-  const handleGoogleLogin = () => {
-    recordCitizenLogin({ location: currentLocation, userPhone: 'Google Account', method: 'Google Sign-In' });
-    showToast(`Signed in! Welcome from ${currentLocation?.assembly || currentLocation?.locality || 'NowNine'}.`);
-    setTimeout(() => onLoginSuccess(), 500);
+  const handleGoogleLogin = async () => {
+    const clientId = googleClientId || import.meta.env.VITE_GOOGLE_CLIENT_ID;
+    if (!clientId) {
+      showToast('⚠️ Google OAuth Client ID (GOOGLE_CLIENT_ID) not set yet in server env.');
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      if (!window.google?.accounts?.oauth2) {
+        await new Promise((resolve, reject) => {
+          const existing = document.getElementById('google-gsi-sdk');
+          if (existing) {
+            existing.addEventListener('load', resolve, { once: true });
+            return;
+          }
+          const script = document.createElement('script');
+          script.id = 'google-gsi-sdk';
+          script.src = 'https://accounts.google.com/gsi/client';
+          script.async = true;
+          script.defer = true;
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('Failed to load Google Sign-In SDK'));
+          document.head.appendChild(script);
+        });
+      }
+      const tokenClient = window.google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'openid email profile',
+        callback: async (tokenResp) => {
+          if (tokenResp?.error || !tokenResp?.access_token) {
+            setAuthBusy(false);
+            showToast(`⚠️ Google Sign-In cancelled or failed`);
+            return;
+          }
+          try {
+            const data = await authService.googleAuth({ accessToken: tokenResp.access_token });
+            recordCitizenLogin({
+              location: currentLocation,
+              userPhone: data?.user?.email || 'Google Account',
+              method: 'Google Sign-In'
+            });
+            showToast(`Welcome, ${data?.user?.fullName || 'Citizen'}!`);
+            setTimeout(() => onLoginSuccess(), 400);
+          } catch (err) {
+            showToast(`⚠️ ${err.message || 'Google authentication failed'}`);
+          } finally {
+            setAuthBusy(false);
+          }
+        }
+      });
+      tokenClient.requestAccessToken();
+    } catch (err) {
+      setAuthBusy(false);
+      showToast(`⚠️ ${err.message || 'Unable to launch Google Sign-In'}`);
+    }
   };
 
   return (
@@ -646,176 +678,106 @@ export function ScreenLogin({
           <div className="mt-3.5 text-left">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-base sm:text-lg font-black text-white">
-                {otpStep ? 'Verify OTP' : authMode === 'register' ? 'Create Account' : 'Login / Register'}
+                {authMode === 'register' ? 'Create Account' : authMode === 'forgot' ? 'Reset Password' : 'Sign In / Register'}
               </h2>
-              {!otpStep && (
-                <div className="flex items-center bg-[#14141C] border border-[#262634] rounded-full p-0.5 text-[9px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('otp')}
-                    className={`px-2 py-0.5 rounded-full cursor-pointer ${authMode === 'otp' ? 'bg-[#F5C754] text-black' : 'text-gray-400'}`}
-                  >
-                    OTP
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('email')}
-                    className={`px-2 py-0.5 rounded-full cursor-pointer ${authMode === 'email' ? 'bg-[#F5C754] text-black' : 'text-gray-400'}`}
-                  >
-                    Email
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAuthMode('register')}
-                    className={`px-2 py-0.5 rounded-full cursor-pointer ${authMode === 'register' ? 'bg-[#F5C754] text-black' : 'text-gray-400'}`}
-                  >
-                    Sign Up
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center bg-[#14141C] border border-[#262634] rounded-full p-0.5 text-[9px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('email')}
+                  className={`px-2.5 py-0.5 rounded-full cursor-pointer ${authMode === 'email' ? 'bg-[#F5C754] text-black' : 'text-gray-400'}`}
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('register')}
+                  className={`px-2.5 py-0.5 rounded-full cursor-pointer ${authMode === 'register' ? 'bg-[#F5C754] text-black' : 'text-gray-400'}`}
+                >
+                  Sign Up
+                </button>
+              </div>
             </div>
             <p className="text-[10px] sm:text-[11px] text-gray-400 mt-0.5 leading-snug">
-              {otpStep
-                ? `Enter the 4-digit code sent to +91 ${phoneNumber}`
-                : authMode === 'otp'
-                  ? 'Enter your mobile number to vote and join live political discussions'
-                  : 'Sign in or register with your NOW 9 email account'}
+              {authMode === 'forgot'
+                ? 'Enter your registered email to receive a password reset link'
+                : 'Sign in or register with your NOW 9 email or Google account'}
             </p>
           </div>
         </div>
 
         {/* Form Area */}
         <div className="py-2 shrink-0">
-          {authMode !== 'otp' && !otpStep ? (
-            <form onSubmit={handleEmailAuth} className="space-y-2.5">
-              {authMode === 'register' && (
+          <form onSubmit={handleEmailAuth} className="space-y-2.5">
+            {authMode === 'register' && (
+              <input
+                type="text"
+                autoComplete="name"
+                value={fullNameInput}
+                onChange={(e) => setFullNameInput(e.target.value)}
+                placeholder="Enter your full name"
+                className="w-full rounded-xl bg-[#131319] border border-[#2A2A38] focus:border-amber-400 px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none"
+                required
+              />
+            )}
+            <input
+              type="email"
+              autoComplete="email"
+              value={emailInput}
+              onChange={(e) => setEmailInput(e.target.value)}
+              placeholder="Enter email address"
+              className="w-full rounded-xl bg-[#131319] border border-[#2A2A38] focus:border-amber-400 px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none"
+              required
+            />
+            {authMode !== 'forgot' && (
+              <div>
                 <input
-                  type="text"
-                  autoComplete="off"
-                  value={fullNameInput}
-                  onChange={(e) => setFullNameInput(e.target.value)}
-                  placeholder="Enter your full name"
+                  type="password"
+                  autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder={authMode === 'register' ? 'Create password (min 8 characters)' : 'Enter password'}
                   className="w-full rounded-xl bg-[#131319] border border-[#2A2A38] focus:border-amber-400 px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none"
                   required
                 />
-              )}
-              <input
-                type="email"
-                autoComplete="off"
-                value={emailInput}
-                onChange={(e) => setEmailInput(e.target.value)}
-                placeholder="Enter email address"
-                className="w-full rounded-xl bg-[#131319] border border-[#2A2A38] focus:border-amber-400 px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none"
-                required
-              />
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="Enter password (min 8 characters)"
-                className="w-full rounded-xl bg-[#131319] border border-[#2A2A38] focus:border-amber-400 px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none"
-                required
-              />
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-[#F8CD55] via-[#E3A336] to-[#C58319] text-black font-extrabold text-xs shadow-md shadow-amber-500/25 flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer transition-all disabled:opacity-60"
-              >
-                <span>{authBusy ? 'Please wait...' : authMode === 'register' ? 'Create Account' : 'Sign In'}</span>
-                <ChevronRight className="w-4 h-4 stroke-[3]" />
-              </button>
-            </form>
-          ) : !otpStep ? (
-            <form onSubmit={handleSendOtp} className="space-y-3">
-              <div>
-                <label className="text-[10px] sm:text-[11px] font-bold text-gray-300 block mb-1">
-                  Mobile Number
-                </label>
-                <div className="flex items-center rounded-xl bg-[#131319] border border-[#2A2A38] focus-within:border-amber-400 transition-colors overflow-hidden">
-                  <div className="px-2.5 py-2.5 bg-[#1A1A22] border-r border-[#2A2A38] flex items-center gap-1.5 text-xs font-bold text-gray-200 shrink-0">
-                    <IndiaFlag />
-                    <span>+91</span>
-                  </div>
-                  <input
-                    type="tel"
-                    autoComplete="off"
-                    maxLength={10}
-                    value={phoneNumber}
-                    onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ''))}
-                    placeholder="Enter 10-digit mobile number"
-                    className="flex-1 bg-transparent px-3 py-2.5 text-xs sm:text-sm font-bold text-white placeholder-gray-500 focus:outline-none"
-                    required
-                  />
-                  {phoneNumber.length > 0 && (
+                {authMode === 'email' && (
+                  <div className="flex justify-end mt-1">
                     <button
                       type="button"
-                      onClick={() => setPhoneNumber('')}
-                      className="px-2.5 text-gray-400 hover:text-white"
+                      onClick={() => setAuthMode('forgot')}
+                      className="text-[10px] text-amber-400 hover:underline cursor-pointer"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      Forgot password?
                     </button>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
-
+            )}
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="w-full py-2.5 px-4 rounded-full bg-gradient-to-r from-[#F8CD55] via-[#E3A336] to-[#C58319] text-black font-extrabold text-xs shadow-md shadow-amber-500/25 flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer transition-all disabled:opacity-60"
+            >
+              <span>
+                {authBusy
+                  ? 'Please wait...'
+                  : authMode === 'register'
+                    ? 'Create Account'
+                    : authMode === 'forgot'
+                      ? 'Send Reset Email'
+                      : 'Sign In'}
+              </span>
+              <ChevronRight className="w-4 h-4 stroke-[3]" />
+            </button>
+            {authMode === 'forgot' && (
               <button
-                type="submit"
-                className="w-full py-2.5 sm:py-3 px-4 rounded-full bg-gradient-to-r from-[#F8CD55] via-[#E3A336] to-[#C58319] text-black font-extrabold text-xs sm:text-sm shadow-md shadow-amber-500/25 flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer transition-all active:scale-[0.99]"
+                type="button"
+                onClick={() => setAuthMode('email')}
+                className="w-full text-[10px] text-gray-400 hover:text-white text-center cursor-pointer"
               >
-                <span>Get OTP</span>
-                <ChevronRight className="w-4 h-4 stroke-[3]" />
+                ← Back to Sign In
               </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerify} className="space-y-3">
-              <div>
-                <label className="text-[10px] sm:text-[11px] font-bold text-gray-300 block mb-1">
-                  4-Digit OTP Code
-                </label>
-                <div className="flex items-center justify-between gap-2">
-                  {otpValues.map((digit, idx) => (
-                    <input
-                      key={idx}
-                      type="text"
-                      maxLength={1}
-                      value={digit}
-                      onChange={(e) => {
-                        const next = [...otpValues];
-                        next[idx] = e.target.value;
-                        setOtpValues(next);
-                      }}
-                      className="w-11 sm:w-12 h-11 sm:h-12 rounded-xl bg-[#141419] border border-amber-400/80 text-center font-black text-lg text-amber-400 focus:outline-none shadow-sm"
-                    />
-                  ))}
-                </div>
-                <div className="flex items-center justify-between mt-2 text-[9px] sm:text-[10px]">
-                  <button 
-                    type="button" 
-                    onClick={handleResendOtp}
-                    className="text-gray-400 hover:text-amber-300 font-medium cursor-pointer"
-                  >
-                    Resend OTP in <strong className="text-amber-400">{resendTimer}s</strong>
-                  </button>
-                  <button 
-                    type="button" 
-                    onClick={() => setOtpStep(false)}
-                    className="text-[#F5C754] font-bold hover:underline cursor-pointer"
-                  >
-                    Change Number
-                  </button>
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full py-2.5 sm:py-3 px-4 rounded-full bg-gradient-to-r from-[#F8CD55] via-[#E3A336] to-[#C58319] text-black font-extrabold text-xs sm:text-sm shadow-md shadow-amber-500/25 flex items-center justify-center gap-1.5 hover:brightness-110 cursor-pointer transition-all active:scale-[0.99]"
-              >
-                <span>Verify & Enter NowNine</span>
-                <ChevronRight className="w-4 h-4 stroke-[3]" />
-              </button>
-            </form>
-          )}
+            )}
+          </form>
 
           {/* Social / Guest Options */}
           <div className="mt-3 space-y-2 text-center">
@@ -3170,7 +3132,10 @@ export function Screen5ShortVideos({ onBack, onSelectShort, onNavigate }) {
                 badgeColor: 'purple',
                 badgeText: item.badge || 'Short Video'
               });
-              if (onSelectShort) onSelectShort();
+              if (onSelectShort) {
+                setSelectedShortVideoId(item.id);
+                onSelectShort();
+              }
             }}
             className="rounded-2xl overflow-hidden bg-[#141419] border border-[#23232C] hover:border-amber-500/50 cursor-pointer group relative transition-all active:scale-[0.99]"
           >
@@ -3484,20 +3449,31 @@ export function Screen6CommonPeople({ onBack, onNavigate, onSelectStory = null, 
                 </button>
               </div>
 
-              {/* Instagram Reel Video Player Container */}
+              {/* Instagram Reel Video Player Container (Supports YouTube + MP4/S3) */}
               <div 
-                onClick={() => handleTogglePlay(video.id)}
+                onClick={() => !isYouTubeStreamUrl(video.videoUrl) && handleTogglePlay(video.id)}
                 className="relative aspect-[4/3] sm:aspect-video w-full bg-black overflow-hidden cursor-pointer group select-none"
               >
-                <video
-                  src={video.videoUrl}
-                  autoPlay={isPlaying}
-                  playsInline
-                  loop
-                  muted={isMuted}
-                  poster={video.thumbnail || '/assets/news_debate_studio.jpg'}
-                  className="w-full h-full object-cover"
-                />
+                {isYouTubeStreamUrl(video.videoUrl) ? (
+                  <iframe
+                    src={getYouTubeEmbedUrl(video.videoUrl, { autoplay: isPlaying, muted: isMuted, controls: true })}
+                    title={video.title}
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                    allowFullScreen
+                    className="w-full h-full border-0"
+                  />
+                ) : (
+                  <video
+                    src={video.videoUrl}
+                    autoPlay={isPlaying}
+                    playsInline
+                    loop
+                    muted={isMuted}
+                    poster={video.thumbnail || '/assets/news_debate_studio.jpg'}
+                    className="w-full h-full object-cover"
+                  />
+                )}
 
                 {/* Center Play Indicator when paused */}
                 {!isPlaying && (
@@ -3934,7 +3910,12 @@ export function Screen7AreaSpecials({
 // 8. SCREEN 8: FULLSCREEN SHORT VIDEO PLAYER
 export function Screen8ShortVideoPlayer({ onBack, onNavigate = null }) {
   const [feedVideos, setFeedVideos] = useState(() => getCommonTalksVideos());
-  const [videoIndex, setVideoIndex] = useState(0);
+  const [videoIndex, setVideoIndex] = useState(() => {
+    const selId = getSelectedShortVideoId();
+    const list = getCommonTalksVideos();
+    const idx = selId ? list.findIndex((v) => String(v.id) === String(selId)) : -1;
+    return idx >= 0 ? idx : 0;
+  });
   const [saved, setSaved] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
@@ -3944,7 +3925,14 @@ export function Screen8ShortVideoPlayer({ onBack, onNavigate = null }) {
 
   useEffect(() => {
     const unsub = subscribeCommonTalksVideos((updated) => {
-      if (Array.isArray(updated)) setFeedVideos(updated);
+      if (Array.isArray(updated)) {
+        setFeedVideos(updated);
+        const selId = getSelectedShortVideoId();
+        if (selId) {
+          const idx = updated.findIndex((v) => String(v.id) === String(selId));
+          if (idx >= 0) setVideoIndex(idx);
+        }
+      }
     });
     return unsub;
   }, []);
@@ -4011,8 +3999,18 @@ export function Screen8ShortVideoPlayer({ onBack, onNavigate = null }) {
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-black text-white select-none">
-      {/* Background Fullscreen Video / Poster */}
-      {currentVideo?.videoUrl ? (
+      {/* Background Fullscreen Video / YouTube Embed / Poster */}
+      {currentVideo?.videoUrl && isYouTubeStreamUrl(currentVideo.videoUrl) ? (
+        <iframe
+          key={currentVideo.id}
+          src={getYouTubeEmbedUrl(currentVideo.videoUrl, { autoplay: true, muted: isMuted, controls: true })}
+          title={currentVideo.title}
+          referrerPolicy="strict-origin-when-cross-origin"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          className="absolute inset-0 w-full h-full border-0 z-0"
+        />
+      ) : currentVideo?.videoUrl ? (
         <video
           key={currentVideo.id}
           src={currentVideo.videoUrl}
@@ -4245,6 +4243,8 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
   const [isMuted, setIsMuted] = useState(true);
   const [hasVideoError, setHasVideoError] = useState(false);
   const [liveState, setLiveState] = useState(() => getActiveBroadcast());
+  const [liveFrameUrl, setLiveFrameUrl] = useState('');
+  const liveVideoRef = React.useRef(null);
   const selectedDebate = getSelectedDebate();
 
   useEffect(() => {
@@ -4270,14 +4270,75 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
     };
 
   const isYouTube = isYouTubeStreamUrl(debate.videoUrl);
-  const [activeFeed, setActiveFeed] = useState(() => (debate.videoUrl ? 'stream' : 'studio'));
+  const isInAppLiveCast = Boolean(debate.isLive && (debate.castMode === 'IN_APP_LIVE' || !debate.videoUrl));
+  const [activeFeed, setActiveFeed] = useState(() => (debate.videoUrl || isInAppLiveCast ? 'stream' : 'studio'));
 
   useEffect(() => {
-    if (isYouTubeStreamUrl(debate.videoUrl) || (debate.isLive && debate.videoUrl)) {
+    if (isYouTubeStreamUrl(debate.videoUrl) || (debate.isLive && (debate.videoUrl || debate.castMode === 'IN_APP_LIVE'))) {
       setActiveFeed('stream');
       setHasVideoError(false);
     }
-  }, [debate.videoUrl, debate.isLive]);
+  }, [debate.videoUrl, debate.isLive, debate.castMode]);
+
+  // Connect as WebRTC + Socket.IO Live Frame Viewer when Admin runs In-App Live Casting
+  useEffect(() => {
+    if (!isInAppLiveCast) {
+      setLiveFrameUrl('');
+      return undefined;
+    }
+    const sock = getSocketClient();
+    if (!sock) return undefined;
+
+    let pc = null;
+    const onOffer = async ({ fromSocketId, sdp }) => {
+      try {
+        if (pc) pc.close();
+        pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+        pc.ontrack = (ev) => {
+          if (liveVideoRef.current && ev.streams?.[0]) {
+            liveVideoRef.current.srcObject = ev.streams[0];
+          }
+        };
+        pc.onicecandidate = (ev) => {
+          if (ev.candidate) sock.emit('live:ice-candidate', { targetSocketId: fromSocketId, candidate: ev.candidate });
+        };
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sock.emit('live:webrtc-answer', { targetSocketId: fromSocketId, sdp: pc.localDescription });
+      } catch {}
+    };
+    const onIce = async ({ candidate }) => {
+      if (pc && candidate) {
+        try { await pc.addIceCandidate(new RTCIceCandidate(candidate)); } catch {}
+      }
+    };
+    const onFrame = (payload) => {
+      if (payload?.imageData) setLiveFrameUrl(payload.imageData);
+    };
+    const onEnded = () => {
+      setLiveFrameUrl('');
+      if (pc) {
+        try { pc.close(); } catch {}
+      }
+    };
+
+    sock.on('live:webrtc-offer', onOffer);
+    sock.on('live:ice-candidate', onIce);
+    sock.on('live:frame', onFrame);
+    sock.on('live:caster-ended', onEnded);
+    sock.emit('live:viewer-join');
+
+    return () => {
+      sock.off('live:webrtc-offer', onOffer);
+      sock.off('live:ice-candidate', onIce);
+      sock.off('live:frame', onFrame);
+      sock.off('live:caster-ended', onEnded);
+      if (pc) {
+        try { pc.close(); } catch {}
+      }
+    };
+  }, [isInAppLiveCast]);
 
   const [selectedPanelist, setSelectedPanelist] = useState(null);
   const [isEmojiBarOpen, setIsEmojiBarOpen] = useState(false);
@@ -4440,16 +4501,49 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
             </div>
           </div>
 
-          {/* 2. Live YouTube Embed or Direct Video Stream */}
+          {/* 2. Live YouTube Embed, In-App WebRTC/Frame Live Cast, or Direct Video Stream */}
           {activeFeed === 'stream' && !hasVideoError && (
             isYouTube ? (
-              <iframe
-                src={getYouTubeEmbedUrl(debate.videoUrl, { autoplay: true, muted: isMuted, controls: true })}
-                title={debate.title}
-                allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                allowFullScreen
-                className="absolute inset-0 w-full h-full z-10 border-0"
-              />
+              <>
+                <iframe
+                  src={getYouTubeEmbedUrl(debate.videoUrl, { autoplay: true, muted: isMuted, controls: true })}
+                  title={debate.title}
+                  referrerPolicy="strict-origin-when-cross-origin"
+                  allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                  allowFullScreen
+                  className="absolute inset-0 w-full h-full z-10 border-0"
+                />
+                <a
+                  href={debate.videoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="absolute bottom-2 left-2 z-20 px-2 py-0.5 rounded bg-red-600/90 hover:bg-red-600 text-white text-[8px] font-bold shadow"
+                >
+                  Open on YouTube ↗
+                </a>
+              </>
+            ) : isInAppLiveCast ? (
+              <div className="absolute inset-0 w-full h-full z-10 bg-black flex items-center justify-center">
+                <video
+                  ref={liveVideoRef}
+                  autoPlay
+                  playsInline
+                  muted={isMuted}
+                  className="w-full h-full object-cover"
+                />
+                {liveFrameUrl && (
+                  <img
+                    src={liveFrameUrl}
+                    alt="Live Studio Broadcast"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                )}
+                {!liveFrameUrl && (
+                  <div className="absolute bottom-3 px-3 py-1 rounded-full bg-black/75 border border-red-500/40 text-[9px] text-amber-300 font-bold">
+                    🔴 Connected to In-App Studio Live Feed...
+                  </div>
+                )}
+              </div>
             ) : (
               <video
                 src={debate.videoUrl || 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4'}

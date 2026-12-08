@@ -5,6 +5,7 @@ import { authRateLimiter } from '../middleware/rateLimiter.js';
 import { validateRequest } from '../middleware/validateRequest.js';
 import {
   forgotPasswordSchema,
+  googleAuthSchema,
   loginSchema,
   otpSendSchema,
   otpVerifySchema,
@@ -19,6 +20,8 @@ const router = Router();
 
 router.post('/register', authRateLimiter, validateRequest(registerSchema), authController.register);
 router.post('/login', authRateLimiter, validateRequest(loginSchema), authController.login);
+router.post('/google', authRateLimiter, validateRequest(googleAuthSchema), authController.googleAuth);
+router.get('/config', authController.getAuthConfig);
 router.post('/admin/login', authRateLimiter, validateRequest(loginSchema), authController.adminLogin);
 router.post('/otp/send', authRateLimiter, validateRequest(otpSendSchema), authController.sendOtp);
 router.post('/otp/verify', authRateLimiter, validateRequest(otpVerifySchema), authController.verifyOtp);

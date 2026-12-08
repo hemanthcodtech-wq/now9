@@ -17,6 +17,9 @@ import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/ApiErro
 import { logoutAllSessions } from '../services/auth.service.js';
 import { recordAuditLog } from '../services/audit.service.js';
 import * as analyticsService from '../services/analytics.service.js';
+import { env } from '../config/env.js';
+import { isMailConfigured, verifyMailConnection } from '../config/mail.js';
+import { sendEmail } from '../services/mail.service.js';
 
 export const updateUserStatusSchema = {
   body: z.object({
@@ -364,6 +367,43 @@ export const resolveReport = asyncHandler(async (req, res) => {
     req
   });
   return sendSuccess(res, { message: 'Report updated', data: report });
+});
+
+export const testSmtpSchema = {
+  body: z.object({
+    to: z.string().trim().email().optional()
+  })
+};
+
+export const getSmtpStatus = asyncHandler(async (_req, res) => {
+  const configured = isMailConfigured();
+  const verified = configured ? await verifyMailConnection() : false;
+  return sendSuccess(res, {
+    data: {
+      configured,
+      verified,
+      host: env.SMTP_HOST || '',
+      port: env.SMTP_PORT,
+      from: env.EMAIL_FROM,
+      googleOAuthConfigured: Boolean(env.GOOGLE_CLIENT_ID)
+    }
+  });
+});
+
+export const sendSmtpTestEmail = asyncHandler(async (req, res) => {
+  const targetEmail = req.body?.to || req.user?.email || env.SMTP_USER;
+  if (!isMailConfigured()) {
+    throw new BadRequestError('SMTP credentials are not configured on server (SMTP_HOST, SMTP_USER, SMTP_PASS)', [], 'SMTP_NOT_CONFIGURED');
+  }
+  const result = await sendEmail({
+    to: targetEmail,
+    subject: 'NOW 9 SMTP Verification Test Email',
+    html: `<div style="font-family:sans-serif;padding:16px"><h2>NOW 9 SMTP Working ✓</h2><p>Your SMTP delivery from <strong>${env.EMAIL_FROM}</strong> is verified and active.</p></div>`
+  });
+  if (!result.delivered) {
+    throw new BadRequestError(`SMTP delivery failed: ${result.error || result.reason}`, [], 'SMTP_SEND_FAILED');
+  }
+  return sendSuccess(res, { message: `Test email sent to ${targetEmail}`, data: result });
 });
 
 export const exportPlatformReport = asyncHandler(async (req, res) => {

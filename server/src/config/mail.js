@@ -14,10 +14,12 @@ export function getMailTransporter() {
   }
 
   if (!transporter) {
+    const isGmail = env.SMTP_HOST.toLowerCase().includes('gmail.com');
     transporter = nodemailer.createTransport({
+      ...(isGmail ? { service: 'gmail' } : {}),
       host: env.SMTP_HOST,
       port: env.SMTP_PORT,
-      secure: env.SMTP_SECURE,
+      secure: env.SMTP_SECURE || env.SMTP_PORT === 465,
       auth: {
         user: env.SMTP_USER,
         pass: env.SMTP_PASS

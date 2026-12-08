@@ -427,3 +427,86 @@ export async function changeUserPassword(userId, { currentPassword, newPassword 
     req
   });
 }
+
+export async function loginOrRegisterWithGoogle({ credential, accessToken }, req) {
+  let profile = null;
+
+  if (credential) {
+    const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.email) {
+      throw new UnauthorizedError('Invalid or expired Google ID token', 'GOOGLE_AUTH_FAILED');
+    }
+    if (env.GOOGLE_CLIENT_ID && data.aud !== env.GOOGLE_CLIENT_ID) {
+      throw new UnauthorizedError('Google token audience mismatch', 'GOOGLE_AUDIENCE_MISMATCH');
+    }
+    if (data.email_verified !== true && data.email_verified !== 'true') {
+      throw new UnauthorizedError('Google email is not verified', 'GOOGLE_EMAIL_UNVERIFIED');
+    }
+    profile = {
+      email: String(data.email).trim().toLowerCase(),
+      fullName: data.name || data.email.split('@')[0],
+      avatarUrl: data.picture || ''
+    };
+  } else if (accessToken) {
+    const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.email) {
+      throw new UnauthorizedError('Invalid or expired Google access token', 'GOOGLE_AUTH_FAILED');
+    }
+    profile = {
+      email: String(data.email).trim().toLowerCase(),
+      fullName: data.name || data.email.split('@')[0],
+      avatarUrl: data.picture || ''
+    };
+  } else {
+    throw new BadRequestError('Google credential or accessToken is required');
+  }
+
+  let user = await User.findOne({ email: profile.email });
+  let isNewUser = false;
+
+  if (!user) {
+    isNewUser = true;
+    user = await User.create({
+      fullName: profile.fullName,
+      email: profile.email,
+      profileImage: profile.avatarUrl,
+      role: ROLES.USER,
+      accountStatus: ACCOUNT_STATUS.ACTIVE,
+      emailVerified: true,
+      authProvider: 'google',
+      lastLoginAt: new Date()
+    });
+  } else {
+    if (user.accountStatus !== ACCOUNT_STATUS.ACTIVE) {
+      throw new ForbiddenError(`Account is ${user.accountStatus.toLowerCase()}`, 'ACCOUNT_INACTIVE');
+    }
+    user.emailVerified = true;
+    if (!user.profileImage && profile.avatarUrl) user.profileImage = profile.avatarUrl;
+    user.lastLoginAt = new Date();
+    await user.save();
+  }
+
+  if (isNewUser) {
+    sendEmail({
+      to: user.email,
+      subject: 'Welcome to NOW 9 • Citizen Opinion Platform',
+      html: `<div style="font-family:sans-serif;padding:16px"><h2>Welcome to NOW 9, ${user.fullName}!</h2><p>Your Google account is now linked. You can participate in surveys, live polls, Boss of House voting, and live debates.</p></div>`
+    }).catch(() => {});
+  }
+
+  const tokens = await issueSessionTokens(user, req);
+  await recordAuditLog({
+    actorId: user._id,
+    actorRole: user.role,
+    action: isNewUser ? 'GOOGLE_USER_REGISTERED' : 'GOOGLE_USER_LOGIN',
+    resourceType: 'AUTH',
+    resourceId: user._id,
+    req
+  });
+
+  return { user: user.toJSON(), ...tokens, isNewUser };
+}

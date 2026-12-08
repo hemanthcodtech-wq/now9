@@ -366,7 +366,7 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
     expect(stateRes.body.data.videos).toHaveLength(1);
     expect(stateRes.body.data.seasonStats.eliminatedCount).toBe(1);
 
-    // 8. Admin publishes a news article with image thumbnailUrl and full content
+    // 8. Admin publishes a news article with image thumbnailUrl and full content, then edits it
     const newsRes = await request(app)
       .post('/api/v1/news')
       .set('Authorization', `Bearer ${adminToken}`)
@@ -380,5 +380,35 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
       });
     expect(newsRes.status).toBe(201);
     expect(newsRes.body.data.thumbnailUrl).toBe('https://cdn.example.com/news-finale.jpg');
+
+    const editNewsRes = await request(app)
+      .patch(`/api/v1/news/${newsRes.body.data._id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Arjun Officially Crowned Season 1 Winner',
+        category: 'Telangana',
+        content: 'Updated full report after press meet.'
+      });
+    expect(editNewsRes.status).toBe(200);
+    expect(editNewsRes.body.data.title).toBe('Arjun Officially Crowned Season 1 Winner');
+    expect(editNewsRes.body.data.category).toBe('Telangana');
+
+    // 9. Admin starts In-App Live Casting broadcast & checks Auth/SMTP config endpoints
+    const castRes = await request(app)
+      .post('/api/v1/broadcasts/start')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ title: 'In-App Studio Live', host: 'Editor', castMode: 'IN_APP_LIVE' });
+    expect(castRes.status).toBe(201);
+    expect(castRes.body.data.activeBroadcast.castMode).toBe('IN_APP_LIVE');
+
+    const authCfgRes = await request(app).get('/api/v1/auth/config');
+    expect(authCfgRes.status).toBe(200);
+    expect(typeof authCfgRes.body.data.googleEnabled).toBe('boolean');
+
+    const smtpRes = await request(app)
+      .get('/api/v1/admin/smtp/status')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(smtpRes.status).toBe(200);
+    expect(typeof smtpRes.body.data.configured).toBe('boolean');
   });
 });

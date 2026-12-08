@@ -2,9 +2,27 @@
 // Connects to MongoDB /api/v1/videos & AWS S3 via backend media upload
 import { recordCustomerActivity } from './customerActivityStore';
 import { publicService } from '../services/publicService';
+import { getYouTubeThumbnailUrl } from '../utils/streamUtils';
 
 export const COMMON_TALKS_STORAGE_KEY = 'now9_common_talks_videos_v3';
 export const COMMON_TALKS_CHANGED_EVENT = 'now9_common_talks_changed';
+export const SELECTED_SHORT_VIDEO_KEY = 'now9_selected_short_video_id_v1';
+
+export function setSelectedShortVideoId(videoId) {
+  if (typeof window === 'undefined' || !videoId) return;
+  try {
+    sessionStorage.setItem(SELECTED_SHORT_VIDEO_KEY, String(videoId));
+  } catch {}
+}
+
+export function getSelectedShortVideoId() {
+  if (typeof window === 'undefined') return null;
+  try {
+    return sessionStorage.getItem(SELECTED_SHORT_VIDEO_KEY);
+  } catch {
+    return null;
+  }
+}
 
 export const INITIAL_COMMON_TALKS_VIDEOS = [];
 
@@ -148,7 +166,7 @@ export async function syncCommonTalksFromServer() {
         likes: v.likes || 0,
         views: `${v.views || 0} views`,
         videoUrl: v.videoUrl,
-        thumbnail: v.thumbnailUrl || '/assets/news_debate_studio.jpg',
+        thumbnail: v.thumbnailUrl || getYouTubeThumbnailUrl(v.videoUrl) || '/assets/news_debate_studio.jpg',
         avatarBg: v.avatarBg || 'bg-gradient-to-tr from-amber-500 to-rose-500',
         isUserUpload: v.isUserUpload !== false,
         comments: v.comments || []
@@ -169,7 +187,9 @@ export function subscribeCommonTalksVideos(callback) {
   window.addEventListener(COMMON_TALKS_CHANGED_EVENT, handler);
   window.addEventListener('storage', handler);
   syncCommonTalksFromServer();
+  const pollTimer = setInterval(syncCommonTalksFromServer, 10000);
   return () => {
+    clearInterval(pollTimer);
     window.removeEventListener(COMMON_TALKS_CHANGED_EVENT, handler);
     window.removeEventListener('storage', handler);
   };

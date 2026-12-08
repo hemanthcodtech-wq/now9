@@ -53,12 +53,17 @@ export function startLiveBroadcast({
   constituency = 'Global (All Constituencies)',
   isGlobal = true,
   videoUrl = '',
-  thumbnailUrl = ''
+  thumbnailUrl = '',
+  castMode = ''
 }) {
   if (typeof window === 'undefined') return;
+  const trimmedUrl = String(videoUrl || '').trim();
+  const isYt = Boolean(getYouTubeThumbnailUrl(trimmedUrl) || /(?:youtube\.com|youtu\.be)/i.test(trimmedUrl));
+  const resolvedCastMode = castMode || (isYt ? 'YOUTUBE' : trimmedUrl ? 'MP4' : 'IN_APP_LIVE');
   const resolvedVideoUrl =
-    String(videoUrl || '').trim() ||
-    'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4';
+    resolvedCastMode === 'IN_APP_LIVE'
+      ? ''
+      : trimmedUrl || 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4';
   const ytThumb = getYouTubeThumbnailUrl(resolvedVideoUrl);
   const resolvedThumb = String(thumbnailUrl || '').trim() || ytThumb || '/assets/news_debate_studio.jpg';
 
@@ -70,6 +75,7 @@ export function startLiveBroadcast({
     constituency,
     scope: 'All Users (AP & Telangana)',
     isGlobal,
+    castMode: resolvedCastMode,
     startedAt: Date.now(),
     viewers: 1,
     thumbnail: resolvedThumb,
@@ -88,6 +94,7 @@ export function startLiveBroadcast({
       constituency: activeData.constituency,
       videoUrl: activeData.videoUrl,
       thumbnailUrl: activeData.thumbnail,
+      castMode: resolvedCastMode,
       isGlobal
     })
     .then((res) => {
@@ -166,6 +173,7 @@ export async function syncBroadcastFromServer() {
           ? {
               ...ab,
               id: ab.id || ab._id,
+              castMode: ab.castMode || (getYouTubeThumbnailUrl(ab.videoUrl) ? 'YOUTUBE' : ab.videoUrl ? 'MP4' : 'IN_APP_LIVE'),
               thumbnail: ab.thumbnailUrl || ab.thumbnail || getYouTubeThumbnailUrl(ab.videoUrl) || '/assets/news_debate_studio.jpg'
             }
           : ab;

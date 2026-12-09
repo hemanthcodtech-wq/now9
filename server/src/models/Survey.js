@@ -6,6 +6,8 @@ const questionOptionSchema = new mongoose.Schema(
     optionId: { type: String, required: true },
     text: { type: String, required: true, trim: true },
     teluguText: { type: String, trim: true, default: '' },
+    symbol: { type: String, trim: true, default: '' },
+    color: { type: String, trim: true, default: '#F5C754' },
     image: { type: String, default: '' },
     displayOrder: { type: Number, default: 0 }
   },
@@ -57,6 +59,7 @@ const questionSchema = new mongoose.Schema(
 const surveySchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, maxlength: 200 },
+    language: { type: String, enum: ['en', 'te'], default: 'en', index: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
     description: { type: String, trim: true, default: '' },
     shortDescription: { type: String, trim: true, default: '' },
@@ -65,8 +68,17 @@ const surveySchema = new mongoose.Schema(
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     surveyType: {
       type: String,
-      enum: ['GOVERNANCE_PULSE', 'GENERAL', 'POLITICAL', 'COMMON_TALKS'],
-      default: 'GENERAL'
+      enum: [
+        'CONSTITUENCY_SINGLE',
+        'CONSTITUENCY_MULTI',
+        'PARTY_PREFERENCE',
+        'GOVERNANCE_PULSE',
+        'GENERAL',
+        'POLITICAL',
+        'COMMON_TALKS'
+      ],
+      default: 'CONSTITUENCY_MULTI',
+      index: true
     },
     questions: { type: [questionSchema], default: [] },
     currentVersion: { type: Number, default: 1 },
@@ -93,6 +105,9 @@ const surveySchema = new mongoose.Schema(
       default: SURVEY_STATUS.DRAFT,
       index: true
     },
+    decisionSummary: { type: String, trim: true, default: '', maxlength: 3000 },
+    conclusionStatus: { type: String, enum: ['PENDING', 'CONCLUDED'], default: 'PENDING' },
+    concludedAt: { type: Date, default: null },
     publishedAt: { type: Date, default: null, index: true }
   },
   { timestamps: true }

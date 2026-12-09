@@ -81,15 +81,16 @@ export const getHomePayload = asyncHandler(async (_req, res) => {
       Survey.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', featured: true })
         .sort({ publishedAt: -1 })
         .limit(6)
-        .select('title slug shortDescription coverImage categoryId totalResponses publishedAt featured')
+        .select('title language slug shortDescription coverImage categoryId totalResponses publishedAt featured')
         .lean(),
       Poll.find({ status: SURVEY_STATUS.PUBLISHED, visibility: 'PUBLIC', featured: true })
         .sort({ publishedAt: -1 })
         .limit(6)
-        .select('title slug options totalVotes resultVisibility publishedAt featured')
+        .select('title language slug options totalVotes resultVisibility publishedAt featured')
         .lean(),
       NewsItem.find().sort({ createdAt: -1 }).limit(10).select('-__v').lean(),
       Broadcast.findOne({ isLive: true, status: 'LIVE' }).select('-__v').lean(),
+      Broadcast.find({ status: 'SCHEDULED' }).sort({ scheduledStartAt: 1 }).limit(12).select('-__v').lean(),
       SiteSetting.findOne({ key: 'default' }).lean(),
       getPublicStatisticsData()
     ]);
@@ -101,6 +102,7 @@ export const getHomePayload = asyncHandler(async (_req, res) => {
       featuredPolls,
       latestNews,
       activeBroadcast: activeBroadcast || { isLive: false },
+      scheduledBroadcasts: scheduledBroadcasts || [],
       settings: sanitizePublicSettings(settings),
       statistics: stats
     };

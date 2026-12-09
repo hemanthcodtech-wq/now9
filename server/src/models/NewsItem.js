@@ -5,6 +5,7 @@ const newsItemSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true, maxlength: 300 },
     summary: { type: String, trim: true, default: '' },
     content: { type: String, trim: true, default: '' },
+    language: { type: String, enum: ['en', 'te'], default: 'en', index: true },
     tag: { type: String, trim: true, default: 'News' },
     tagColor: { type: String, default: 'bg-amber-500/20 text-amber-300 border-amber-400/30' },
     category: { type: String, trim: true, default: 'Telangana', index: true },

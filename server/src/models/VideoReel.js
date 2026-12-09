@@ -5,6 +5,7 @@ const videoReelSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, maxlength: 250 },
     caption: { type: String, trim: true, default: '' },
+    language: { type: String, enum: ['en', 'te'], default: 'en', index: true },
     authorName: { type: String, trim: true, default: 'Citizen Voice' },
     authorHandle: { type: String, trim: true, default: '@citizen' },
     role: { type: String, trim: true, default: 'Citizen' },

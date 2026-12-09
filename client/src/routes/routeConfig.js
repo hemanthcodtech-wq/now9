@@ -14,6 +14,8 @@ export const ROUTES = Object.freeze({
   ADMIN: '/admin',
   ADMIN_DASHBOARD: '/admin/dashboard',
   ADMIN_LIVE_BROADCAST: '/admin/live-broadcast',
+  ADMIN_STREAM_RECORDINGS: '/admin/stream-recordings',
+  ADMIN_CONSTITUTIONAL_SURVEYS: '/admin/constitutional-surveys',
   ADMIN_NEWS: '/admin/news',
   ADMIN_VIDEOS: '/admin/videos',
   ADMIN_POLLS: '/admin/polls',
@@ -26,6 +28,8 @@ export const ROUTES = Object.freeze({
 export const ADMIN_TAB_TO_ROUTE = Object.freeze({
   overview: ROUTES.ADMIN_DASHBOARD,
   'live-broadcast': ROUTES.ADMIN_LIVE_BROADCAST,
+  'stream-recordings': ROUTES.ADMIN_STREAM_RECORDINGS,
+  'constitutional-surveys': ROUTES.ADMIN_CONSTITUTIONAL_SURVEYS,
   news: ROUTES.ADMIN_NEWS,
   'live-debates': ROUTES.ADMIN_VIDEOS,
   surveys: ROUTES.ADMIN_POLLS,

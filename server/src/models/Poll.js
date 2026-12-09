@@ -18,6 +18,7 @@ const pollOptionSchema = new mongoose.Schema(
 const pollSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true, maxlength: 200 },
+    language: { type: String, enum: ['en', 'te'], default: 'en', index: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
     description: { type: String, trim: true, default: '' },
     coverImage: { type: String, default: '' },

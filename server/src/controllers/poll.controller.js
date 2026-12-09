@@ -41,6 +41,7 @@ export const listPolls = asyncHandler(async (req, res) => {
 
   if (req.query.featured === 'true') filter.featured = true;
   if (req.query.constituencyKey) filter.constituencyKey = req.query.constituencyKey;
+  if (req.query.language && ['en', 'te'].includes(req.query.language)) filter.language = req.query.language;
 
   const searchRegex = buildSafeRegex(req.query.search);
   if (searchRegex) {

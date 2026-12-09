@@ -47,6 +47,9 @@ import {
 } from 'lucide-react';
 import InstagramVideoUploadModal from './InstagramVideoUploadModal';
 import InstagramSocialPlatform from './InstagramSocialPlatform';
+import ScheduledStreamsCarousel from './ScheduledStreamsCarousel';
+import CitizenConstituencySurveysWidget from './CitizenConstituencySurveysWidget';
+import { getLanguageMeta, getLocalizedText } from '../utils/languageUtils';
 import { 
   getCommonTalksVideos, 
   uploadCommonTalksVideo, 
@@ -80,11 +83,14 @@ import {
 } from '../data/voteStore';
 import { 
   getActiveBroadcast, 
+  getScheduledBroadcasts,
   getRecordedSessions, 
   subscribeBroadcast, 
+  syncBroadcastFromServer,
   setSelectedDebate, 
   getSelectedDebate 
 } from '../data/liveBroadcastStore';
+import { getStoredAuth } from '../services/api';
 import { getPublishedNews, subscribeNews } from '../data/newsStore';
 import { 
   getPublishedHousemates, 
@@ -1053,6 +1059,7 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
         const canSeeResults =
           poll.resultVisibility === 'PUBLIC' || (poll.resultVisibility === 'AFTER_VOTE' && hasVoted);
         const totalVotes = poll.totalVotes || 0;
+        const langMeta = getLanguageMeta(poll.language, poll.title);
 
         return (
           <div
@@ -1061,14 +1068,23 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <h4 className="text-[11px] font-extrabold text-white leading-snug">{poll.title}</h4>
+                <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                  <span className="px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 text-[7.5px] font-bold">
+                    {langMeta.flag} {langMeta.short}
+                  </span>
+                </div>
+                <h4 className={`text-[11px] font-extrabold text-white leading-snug ${langMeta.isTelugu ? 'font-telugu' : ''}`}>
+                  {poll.title}
+                </h4>
                 {poll.description && (
-                  <p className="text-[9px] text-gray-400 mt-0.5">{poll.description}</p>
+                  <p className={`text-[9px] text-gray-400 mt-0.5 ${langMeta.isTelugu ? 'font-telugu' : ''}`}>
+                    {poll.description}
+                  </p>
                 )}
               </div>
               {hasVoted && (
                 <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[8px] font-black shrink-0">
-                  ✓ Voted
+                  {langMeta.isTelugu ? '✓ ఓటు వేయబడింది' : '✓ Voted'}
                 </span>
               )}
             </div>
@@ -1078,6 +1094,7 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
                 const isSelected = chosenOptId === opt.optionId;
                 const optVotes = opt.voteCount || 0;
                 const pct = totalVotes > 0 ? Math.round((optVotes / totalVotes) * 100) : 0;
+                const displayOptLabel = getLocalizedText(opt.label, opt.teluguLabel, poll.language);
 
                 return (
                   <button
@@ -1097,16 +1114,22 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
                         style={{ width: `${pct}%` }}
                       />
                     )}
-                    <div className="relative z-10 flex items-center justify-between gap-2 text-[10px] font-bold">
+                    <div className={`relative z-10 flex items-center justify-between gap-2 text-[10px] font-bold ${langMeta.isTelugu ? 'font-telugu' : ''}`}>
                       <span className="truncate">
                         {isSelected ? '✓ ' : ''}
-                        {opt.label}
+                        {displayOptLabel}
                       </span>
                       {canSeeResults ? (
                         <span className="font-mono text-[#F5C754] shrink-0">{pct}%</span>
                       ) : (
                         <span className="text-[8px] text-gray-400 shrink-0">
-                          {hasVoted ? 'Recorded' : 'Tap to vote'}
+                          {hasVoted
+                            ? langMeta.isTelugu
+                              ? 'నమోదైంది'
+                              : 'Recorded'
+                            : langMeta.isTelugu
+                              ? 'ఓటు వేయండి'
+                              : 'Tap to vote'}
                         </span>
                       )}
                     </div>
@@ -1116,8 +1139,20 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
             </div>
 
             <div className="flex items-center justify-between text-[8px] text-gray-400 pt-0.5">
-              <span>{poll.resultVisibility === 'ADMIN_ONLY' ? '🔒 Results protected by embargo' : `${totalVotes} citizen votes`}</span>
-              <span>{hasVoted ? 'Thank you for voting' : '1 vote per citizen'}</span>
+              <span>
+                {poll.resultVisibility === 'ADMIN_ONLY'
+                  ? '🔒 Results protected by embargo'
+                  : `${totalVotes} ${langMeta.isTelugu ? 'పౌర ఓట్లు' : 'citizen votes'}`}
+              </span>
+              <span>
+                {hasVoted
+                  ? langMeta.isTelugu
+                    ? 'ఓటు వేసినందుకు ధన్యవాదాలు'
+                    : 'Thank you for voting'
+                  : langMeta.isTelugu
+                    ? 'ఒక్కరికి 1 ఓటు'
+                    : '1 vote per citizen'}
+              </span>
             </div>
           </div>
         );
@@ -1138,7 +1173,16 @@ export function Screen2Home({
 }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [appLang, setAppLang] = useState('తెలుగు');
+  const [appLang, setAppLang] = useState(() => {
+    try {
+      const saved = localStorage.getItem('now9_user_language_v1');
+      if (saved === 'en') return 'ENG';
+      if (saved === 'te') return 'తెలుగు';
+      return 'All';
+    } catch {
+      return 'All';
+    }
+  });
   const [isConstituencyModalOpen, setIsConstituencyModalOpen] = useState(false);
   // Single selected party (strictly one party at a time)
   const [selectedPartyId, setSelectedPartyId] = useState(() => selectedParty?.id || null);
@@ -1146,11 +1190,13 @@ export function Screen2Home({
   const [showSurveyParties, setShowSurveyParties] = useState(false);
   const [logoTapCount, setLogoTapCount] = useState(0);
   const [activeBroadcast, setActiveBroadcast] = useState(() => getActiveBroadcast());
+  const [scheduledBroadcasts, setScheduledBroadcasts] = useState(() => getScheduledBroadcasts());
   const [recordedSessions, setRecordedSessions] = useState(() => getRecordedSessions());
 
   useEffect(() => {
-    const unsub = subscribeBroadcast(({ activeBroadcast: ab, recordedSessions: rs }) => {
+    const unsub = subscribeBroadcast(({ activeBroadcast: ab, scheduledBroadcasts: sb, recordedSessions: rs }) => {
       if (ab) setActiveBroadcast(ab);
+      if (sb) setScheduledBroadcasts(sb);
       if (rs) setRecordedSessions(rs);
     });
     return unsub;
@@ -1474,8 +1520,13 @@ export function Screen2Home({
                 <button 
                   type="button"
                   onClick={() => {
-                    const next = appLang === 'తెలుగు' ? 'ENG' : 'తెలుగు';
+                    const next = appLang === 'All' ? 'తెలుగు' : appLang === 'తెలుగు' ? 'ENG' : 'All';
                     setAppLang(next);
+                    const code = next === 'తెలుగు' ? 'te' : next === 'ENG' ? 'en' : 'all';
+                    try {
+                      localStorage.setItem('now9_user_language_v1', code);
+                      window.dispatchEvent(new CustomEvent('now9_language_changed', { detail: { language: code } }));
+                    } catch {}
                   }}
                   className="w-full p-2 rounded-xl bg-[#181820] hover:bg-[#20202A] flex items-center justify-between transition-colors cursor-pointer"
                 >
@@ -1738,8 +1789,8 @@ export function Screen2Home({
               </div>
             </div>
 
-            {/* 2x2 Feature Tiles Grid */}
-            <div className="grid grid-cols-2 gap-2.5">
+            {/* 2x2 / 4-col Feature Tiles Grid (Responsive across Mobile, Tablet, Desktop) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {/* Tile 1: Live On */}
               <button 
                 type="button"
@@ -1838,6 +1889,16 @@ export function Screen2Home({
               }}
             />
 
+            {/* Admin-Scheduled Constitutional Surveys for Citizens */}
+            <CitizenConstituencySurveysWidget
+              currentLocation={currentLocation}
+              onLocationChange={onLocationChange}
+              onNotify={(msg) => {
+                setVoteToast(msg);
+                setTimeout(() => setVoteToast(null), 3000);
+              }}
+            />
+
             {/* Trending Now Section */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -1875,6 +1936,18 @@ export function Screen2Home({
                 ))}
               </div>
             </div>
+
+            {/* Scheduled Live Streams Slideshow Card (Topic, Cover Pic & Live Countdown) */}
+            {scheduledBroadcasts.length > 0 && (
+              <ScheduledStreamsCarousel
+                scheduledBroadcasts={scheduledBroadcasts}
+                onSelectStream={(item) => {
+                  setSelectedDebate(item);
+                  onNavigate('debate-detail');
+                }}
+                onScheduleDue={syncBroadcastFromServer}
+              />
+            )}
 
             {/* Live Debate Spotlight Section (Synced with Live Broadcast Store) */}
             <div 
@@ -2295,6 +2368,11 @@ export function Screen3Survey({
       {/* VIEW: LIVE ADMIN POLLS */}
       {activeTab === 'polls' && (
         <div className="flex-1 min-h-0 px-3 py-2.5 overflow-y-auto phone-scroll touch-pan-y space-y-3 pb-6">
+          <CitizenConstituencySurveysWidget
+            currentLocation={loc}
+            onLocationChange={onLocationChange}
+            onNotify={showToast}
+          />
           <AdminPublicPollsWidget
             currentLocation={loc}
             compact={false}
@@ -2307,6 +2385,11 @@ export function Screen3Survey({
       {/* VIEW 1: POLITICAL PARTIES */}
       {activeTab === 'parties' && (
         <div className="flex-1 min-h-0 px-3 py-2.5 overflow-y-auto phone-scroll touch-pan-y space-y-3 pb-6">
+          <CitizenConstituencySurveysWidget
+            currentLocation={loc}
+            onLocationChange={onLocationChange}
+            onNotify={showToast}
+          />
           <div className="rounded-2xl p-3 bg-gradient-to-b from-[#181822] via-[#14141A] to-[#0D0D12] border border-amber-500/35 shadow-xl space-y-2 relative overflow-hidden">
             {/* Subtle gold accent aura */}
             <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/10 rounded-full blur-2xl pointer-events-none"></div>
@@ -2696,11 +2779,13 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
   const [reminders, setReminders] = useState({});
   const [toastMessage, setToastMessage] = useState(null);
   const [activeBroadcast, setActiveBroadcast] = useState(() => getActiveBroadcast());
+  const [scheduledBroadcasts, setScheduledBroadcasts] = useState(() => getScheduledBroadcasts());
   const [recordedSessions, setRecordedSessions] = useState(() => getRecordedSessions());
 
   useEffect(() => {
-    const unsub = subscribeBroadcast(({ activeBroadcast: ab, recordedSessions: rs }) => {
+    const unsub = subscribeBroadcast(({ activeBroadcast: ab, scheduledBroadcasts: sb, recordedSessions: rs }) => {
       if (ab) setActiveBroadcast(ab);
+      if (sb) setScheduledBroadcasts(sb);
       if (rs) setRecordedSessions(rs);
     });
     return unsub;
@@ -2739,6 +2824,7 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
       displayList.push({
         id: activeBroadcast.id || 'admin-live',
         title: activeBroadcast.title,
+        language: activeBroadcast.language || 'en',
         host: activeBroadcast.host,
         time: 'Broadcasting Live',
         views: `${((activeBroadcast.viewers || 1) / 1000).toFixed(1)}K watching`,
@@ -2755,18 +2841,33 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
     displayList = recordedSessions.map(rec => ({
       id: rec.id,
       title: rec.title,
+      language: rec.language || 'en',
       host: rec.host,
+      topic: rec.topic,
       time: rec.date || 'Recorded Session',
       duration: rec.duration,
       views: rec.views,
       isLive: false,
       isRecorded: true,
       img: rec.thumbnail || '/assets/news_debate_studio.jpg',
-      videoUrl: rec.videoUrl
+      videoUrl: rec.recordingUrl || rec.videoUrl
     }));
   } else {
-    // Upcoming
-    displayList = LIVE_DEBATES.filter(item => !item.isLive);
+    // Upcoming scheduled streams from backend + fallback presets
+    displayList = [
+      ...scheduledBroadcasts.map((s) => ({
+        ...s,
+        id: s.id,
+        title: s.title,
+        host: s.host,
+        topic: s.topic,
+        time: s.scheduledStartAt ? new Date(s.scheduledStartAt).toLocaleString() : 'Upcoming',
+        isLive: false,
+        status: 'SCHEDULED',
+        img: s.thumbnailUrl || s.thumbnail || '/assets/news_debate_studio.jpg'
+      })),
+      ...LIVE_DEBATES.filter(item => !item.isLive)
+    ];
   }
 
   const heroItem = activeBroadcast?.isLive ? {
@@ -2834,6 +2935,14 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
 
       {/* Content */}
       <div className="flex-1 min-h-0 px-3 py-2 overflow-y-auto phone-scroll touch-pan-y space-y-2.5 pb-6">
+        {scheduledBroadcasts.length > 0 && (
+          <ScheduledStreamsCarousel
+            scheduledBroadcasts={scheduledBroadcasts}
+            onSelectStream={(item) => handleWatchItem(item)}
+            onScheduleDue={syncBroadcastFromServer}
+          />
+        )}
+
         {/* Main Hero Debate Video Card */}
         <div 
           onClick={() => handleWatchItem(heroItem)}
@@ -2927,7 +3036,9 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
                 : `No debates under "${filter}".`}
             </div>
           ) : (
-            displayList.map((item) => (
+            displayList.map((item) => {
+              const langMeta = getLanguageMeta(item.language, item.title);
+              return (
               <div
                 key={item.id}
                 onClick={() => handleWatchItem(item)}
@@ -2955,7 +3066,12 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
                   )}
                 </div>
                 <div className="flex-1 min-w-0">
-                  <h4 className="font-telugu text-[10px] font-bold text-white truncate group-hover:text-amber-300">
+                  <div className="flex items-center gap-1 mb-0.5">
+                    <span className="px-1 py-0.2 rounded bg-purple-500/20 text-purple-300 text-[7px] font-bold shrink-0">
+                      {langMeta.flag} {langMeta.short}
+                    </span>
+                  </div>
+                  <h4 className={`text-[10px] font-bold text-white truncate group-hover:text-amber-300 ${langMeta.isTelugu ? 'font-telugu' : ''}`}>
                     {item.title}
                   </h4>
                   <div className="flex items-center gap-2 mt-0.5 text-[8px] text-gray-400">
@@ -2994,7 +3110,8 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
                   </button>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
@@ -3040,6 +3157,8 @@ export function Screen5ShortVideos({ onBack, onSelectShort, onNavigate }) {
     ? feedVideos.map((v) => ({
         id: v.id,
         title: v.title,
+        caption: v.caption || '',
+        language: v.language || 'en',
         duration: v.duration || '0:45',
         badge: v.topic || v.category || '📍 Citizen Voice',
         views: v.views || '0',
@@ -3165,10 +3284,20 @@ export function Screen5ShortVideos({ onBack, onSelectShort, onNavigate }) {
 
             <div className="p-2 flex items-center justify-between">
               <div className="flex-1 min-w-0 pr-2">
-                <span className="inline-block px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-400/30 text-[#FDE047] text-[8px] font-bold mb-1">
-                  {item.badge}
-                </span>
-                <h3 className="font-telugu text-[10px] font-bold text-white line-clamp-1 group-hover:text-amber-300">
+                <div className="flex items-center gap-1 mb-1">
+                  <span className="inline-block px-1.5 py-0.2 rounded bg-amber-500/15 border border-amber-400/30 text-[#FDE047] text-[8px] font-bold">
+                    {item.badge}
+                  </span>
+                  {(() => {
+                    const vLang = getLanguageMeta(item.language, item.title);
+                    return (
+                      <span className="inline-block px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 text-[7.5px] font-bold">
+                        {vLang.flag} {vLang.short}
+                      </span>
+                    );
+                  })()}
+                </div>
+                <h3 className={`text-[10px] font-bold text-white line-clamp-1 group-hover:text-amber-300 ${getLanguageMeta(item.language, item.title).isTelugu ? 'font-telugu' : ''}`}>
                   {item.title}
                 </h3>
               </div>
@@ -3760,10 +3889,27 @@ export function Screen8ShortVideoPlayer({ onBack, onNavigate = null }) {
           </button>
         </div>
 
-        {/* Telugu Title */}
-        <p className="font-telugu text-[11px] font-bold text-white drop-shadow mb-1 leading-snug">
-          {currentVideo.title}
-        </p>
+        {/* Video Title & Caption in Admin-Selected Language */}
+        {(() => {
+          const svLang = getLanguageMeta(currentVideo.language, currentVideo.title);
+          return (
+            <>
+              <div className="flex items-center gap-1.5 mb-1">
+                <span className="px-1.5 py-0.2 rounded bg-purple-600/40 text-purple-200 text-[8px] font-bold">
+                  {svLang.flag} {svLang.short}
+                </span>
+              </div>
+              <p className={`text-[11px] font-bold text-white drop-shadow mb-0.5 leading-snug ${svLang.isTelugu ? 'font-telugu' : ''}`}>
+                {currentVideo.title}
+              </p>
+              {currentVideo.caption && currentVideo.caption !== currentVideo.title && (
+                <p className={`text-[9.5px] text-gray-200/90 drop-shadow mb-1 line-clamp-2 ${svLang.isTelugu ? 'font-telugu' : ''}`}>
+                  {currentVideo.caption}
+                </p>
+              )}
+            </>
+          );
+        })()}
 
         {/* Badge & Hashtags */}
         <p className="text-[9px] text-amber-300 font-medium">
@@ -3789,14 +3935,31 @@ export function Screen8ShortVideoPlayer({ onBack, onNavigate = null }) {
 // 9. SCREEN 9: LIVE DEBATE DETAIL / BROADCAST PLAYER
 export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
   const [chatInput, setChatInput] = useState('');
-  const [messages, setMessages] = useState(LIVE_CHAT_MESSAGES);
+  const [messages, setMessages] = useState([]);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isMuted, setIsMuted] = useState(true);
   const [hasVideoError, setHasVideoError] = useState(false);
   const [liveState, setLiveState] = useState(() => getActiveBroadcast());
   const [liveFrameUrl, setLiveFrameUrl] = useState('');
+  const [liveViewers, setLiveViewers] = useState(null);
+  const [floatingReactions, setFloatingReactions] = useState([]);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [guestChatName, setGuestChatName] = useState(() => {
+    try {
+      const storedUser = getStoredAuth()?.user;
+      return storedUser?.fullName || localStorage.getItem('now9_guest_chat_name') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [isEditingChatName, setIsEditingChatName] = useState(false);
   const liveVideoRef = React.useRef(null);
+  const chatEndRef = React.useRef(null);
   const selectedDebate = getSelectedDebate();
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [messages.length]);
 
   useEffect(() => {
     const unsub = subscribeBroadcast(({ activeBroadcast: ab }) => {
@@ -3808,6 +3971,7 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
   const debate =
     (liveState?.isLive && liveState) ||
     (selectedDebate?.videoUrl && selectedDebate) ||
+    (selectedDebate?.recordingUrl && selectedDebate) ||
     (selectedDebate?.title && selectedDebate) ||
     (liveState?.title && liveState) || {
       title: '2026 ఎన్నికలు: ప్రజా తీర్పు & లైవ్ చర్చ',
@@ -3816,20 +3980,108 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
       isLive: true,
       isRecorded: false,
       duration: 'Live Broadcast',
-      views: '14.8K views',
+      views: '1 watching',
       videoUrl: 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4'
     };
 
-  const isYouTube = isYouTubeStreamUrl(debate.videoUrl);
-  const isInAppLiveCast = Boolean(debate.isLive && (debate.castMode === 'IN_APP_LIVE' || !debate.videoUrl));
-  const [activeFeed, setActiveFeed] = useState(() => (debate.videoUrl || isInAppLiveCast ? 'stream' : 'studio'));
+  const broadcastId = debate?.id && !String(debate.id).startsWith('live-now9') ? debate.id : null;
+  const activeVideoUrl = debate.isLive ? debate.videoUrl : (debate.recordingUrl || debate.videoUrl);
+  const isScheduledWaiting = debate.status === 'SCHEDULED' && !debate.isLive;
+  const isYouTube = isYouTubeStreamUrl(activeVideoUrl);
+  const isInAppLiveCast = Boolean(debate.isLive && (debate.castMode === 'IN_APP_LIVE' || !activeVideoUrl));
+  const [activeFeed, setActiveFeed] = useState(() => (activeVideoUrl || isInAppLiveCast ? 'stream' : 'studio'));
 
   useEffect(() => {
-    if (isYouTubeStreamUrl(debate.videoUrl) || (debate.isLive && (debate.videoUrl || debate.castMode === 'IN_APP_LIVE'))) {
+    if (isScheduledWaiting) {
+      const t = setInterval(() => setNowTick(Date.now()), 1000);
+      return () => clearInterval(t);
+    }
+    return undefined;
+  }, [isScheduledWaiting]);
+
+  useEffect(() => {
+    if (isYouTubeStreamUrl(activeVideoUrl) || (debate.isLive && (activeVideoUrl || debate.castMode === 'IN_APP_LIVE'))) {
       setActiveFeed('stream');
       setHasVideoError(false);
     }
-  }, [debate.videoUrl, debate.isLive, debate.castMode]);
+  }, [activeVideoUrl, debate.isLive, debate.castMode]);
+
+  // Load persisted live / post-stream saved chat & join real-time broadcast Socket.IO room
+  useEffect(() => {
+    if (!broadcastId || String(broadcastId).startsWith('live-')) {
+      setMessages(LIVE_CHAT_MESSAGES);
+      return undefined;
+    }
+    let mounted = true;
+    publicService
+      .listBroadcastChat(broadcastId)
+      .then((res) => {
+        if (mounted && Array.isArray(res?.data)) {
+          setMessages(
+            res.data.map((m) => ({
+              id: m.id || m._id,
+              user: m.authorName || 'Citizen',
+              text: m.message,
+              time: m.time || 'Just now',
+              isAdminReply: Boolean(m.isAdminReply),
+              replyToAuthor: m.replyToAuthor || '',
+              replyToSnippet: m.replyToSnippet || '',
+              avatarBg: m.isAdminReply ? 'bg-amber-500 text-black' : 'bg-sky-600'
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        if (mounted) setMessages([]);
+      });
+
+    const sock = getSocketClient();
+    if (!sock) return () => { mounted = false; };
+
+    sock.emit('subscribe:broadcast', broadcastId);
+    const onChat = (m) => {
+      if (String(m.broadcastId) !== String(broadcastId)) return;
+      const mapped = {
+        id: m.id || m._id,
+        user: m.authorName || 'Citizen',
+        text: m.message,
+        time: m.time || 'Just now',
+        isAdminReply: Boolean(m.isAdminReply),
+        replyToAuthor: m.replyToAuthor || '',
+        replyToSnippet: m.replyToSnippet || '',
+        avatarBg: m.isAdminReply ? 'bg-amber-500 text-black' : 'bg-sky-600'
+      };
+      setMessages((prev) => (prev.some((x) => String(x.id) === String(mapped.id)) ? prev : [...prev, mapped]));
+    };
+    const onChatDeleted = ({ broadcastId: bId, messageId }) => {
+      if (String(bId) === String(broadcastId)) {
+        setMessages((prev) => prev.filter((x) => String(x.id) !== String(messageId)));
+      }
+    };
+    const onViewers = ({ broadcastId: bId, viewers }) => {
+      if (String(bId) === String(broadcastId)) setLiveViewers(viewers);
+    };
+    const onReaction = (r) => {
+      setFloatingReactions((prev) => [...prev.slice(-8), r]);
+      setTimeout(() => {
+        setFloatingReactions((prev) => prev.filter((x) => x.id !== r.id));
+      }, 1500);
+    };
+
+    sock.on('broadcast:chat', onChat);
+    sock.on('broadcast:chat-deleted', onChatDeleted);
+    sock.on('broadcast:viewers', onViewers);
+    sock.on('broadcast:reaction', onReaction);
+
+    return () => {
+      mounted = false;
+      sock.emit('unsubscribe:broadcast', broadcastId);
+      sock.off('broadcast:chat', onChat);
+      sock.off('broadcast:chat-deleted', onChatDeleted);
+      sock.off('broadcast:viewers', onViewers);
+      sock.off('broadcast:reaction', onReaction);
+    };
+  }, [broadcastId]);
 
   // Connect as WebRTC + Socket.IO Live Frame Viewer when Admin runs In-App Live Casting
   useEffect(() => {
@@ -3906,24 +4158,60 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
     setTimeout(() => setToastMessage(null), 2500);
   };
 
-  const handleSendMessage = (e) => {
+  const handleSendMessage = async (e) => {
     e.preventDefault();
     if (!chatInput.trim()) return;
-    setMessages(prev => [
+    const text = chatInput.trim();
+    setChatInput('');
+
+    const storedUser = getStoredAuth()?.user;
+    const senderName = guestChatName.trim() || storedUser?.fullName || 'Citizen Viewer';
+    try {
+      if (guestChatName.trim()) localStorage.setItem('now9_guest_chat_name', guestChatName.trim());
+    } catch {}
+    if (broadcastId && !String(broadcastId).startsWith('live-')) {
+      try {
+        const res = await publicService.postBroadcastChat(broadcastId, {
+          authorName: senderName,
+          message: text
+        });
+        if (res?.data) {
+          const m = res.data;
+          const mapped = {
+            id: m.id || m._id,
+            user: m.authorName || 'Citizen Viewer',
+            text: m.message,
+            time: m.time || 'Just now',
+            isAdminReply: Boolean(m.isAdminReply),
+            replyToAuthor: m.replyToAuthor || '',
+            replyToSnippet: m.replyToSnippet || '',
+            avatarBg: m.isAdminReply ? 'bg-amber-500 text-black' : 'bg-emerald-600'
+          };
+          setMessages((prev) => (prev.some((x) => String(x.id) === String(mapped.id)) ? prev : [...prev, mapped]));
+        }
+        return;
+      } catch (err) {
+        showToast(err.message || 'Could not send message');
+      }
+    }
+
+    setMessages((prev) => [
       ...prev,
       {
         id: Date.now(),
-        user: 'You',
-        text: chatInput,
+        user: storedUser?.fullName || 'Citizen Viewer',
+        text,
         time: 'Just now',
         avatarBg: 'bg-emerald-600'
       }
     ]);
-    setChatInput('');
   };
 
   const handleEmojiClick = (emoji) => {
-    setChatInput(prev => prev + emoji);
+    setChatInput((prev) => prev + emoji);
+    if (broadcastId) {
+      getSocketClient()?.emit('broadcast:reaction', { broadcastId, emoji });
+    }
     showToast(`Reaction sent: ${emoji}`);
   };
 
@@ -4000,6 +4288,14 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
           </h2>
         </div>
         <div className="flex items-center gap-1.5">
+          {(() => {
+            const dLang = getLanguageMeta(debate.language, debate.title);
+            return (
+              <span className="px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-400/30 text-[7.5px] font-bold">
+                {dLang.flag} {dLang.short}
+              </span>
+            );
+          })()}
           {isLive ? (
             <span className="px-1.5 py-0.5 rounded-full bg-[#DC2626] text-white text-[8px] font-extrabold uppercase flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
@@ -4015,8 +4311,8 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
 
       {/* Content Area */}
       <div className="flex-1 min-h-0 overflow-y-auto phone-scroll touch-pan-y pb-2">
-        {/* Video & Studio Live Broadcast Player */}
-        <div className="relative w-full h-48 bg-black overflow-hidden shrink-0 group border-b border-[#232330]">
+        {/* Video & Studio Live Broadcast Player (Responsive across Mobile, Tablet, Desktop) */}
+        <div className="relative w-full h-48 sm:h-64 md:h-72 lg:h-80 bg-black overflow-hidden shrink-0 group border-b border-[#232330]">
           {/* 1. Underlying HD Studio Visualizer (Always active as backdrop & fallback) */}
           <div className="absolute inset-0 z-0 overflow-hidden">
             <img 
@@ -4052,64 +4348,87 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
             </div>
           </div>
 
-          {/* 2. Live YouTube Embed, In-App WebRTC/Frame Live Cast, or Direct Video Stream */}
-          {activeFeed === 'stream' && !hasVideoError && (
-            isYouTube ? (
-              <>
+          {/* 2. Scheduled Countdown OR Embedded Private YouTube Live OR In-App Live OR Recording */}
+          {isScheduledWaiting ? (
+            <div className="absolute inset-0 z-10 bg-black flex flex-col items-center justify-center p-4 text-center">
+              <img
+                src={debate.thumbnailUrl || debate.thumbnail || '/assets/news_debate_studio.jpg'}
+                alt={debate.title}
+                className="absolute inset-0 w-full h-full object-cover opacity-45"
+              />
+              <div className="relative z-10 space-y-1.5 bg-black/70 backdrop-blur-md border border-amber-400/40 rounded-2xl px-4 py-3 max-w-[90%]">
+                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-black text-[8px] font-black uppercase">
+                  📅 SCHEDULED • {debate.topic || 'LIVE SPECIAL'}
+                </span>
+                <p className="text-[11px] font-black text-white">
+                  {debate.scheduledStartAt && new Date(debate.scheduledStartAt).getTime() > nowTick
+                    ? `Starts in ${Math.max(1, Math.ceil((new Date(debate.scheduledStartAt).getTime() - nowTick) / 60000))} min`
+                    : 'Stream Starting Automatically...'}
+                </p>
+                <p className="text-[8.5px] text-gray-300">
+                  Stay right here — stream launches live inside this page without login or redirects.
+                </p>
+              </div>
+            </div>
+          ) : (
+            activeFeed === 'stream' && !hasVideoError && (
+              isYouTube ? (
                 <iframe
-                  src={getYouTubeEmbedUrl(debate.videoUrl, { autoplay: true, muted: isMuted, controls: true })}
+                  src={getYouTubeEmbedUrl(activeVideoUrl, { autoplay: true, muted: isMuted, controls: true, noCookie: true })}
                   title={debate.title}
                   referrerPolicy="strict-origin-when-cross-origin"
                   allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                   allowFullScreen
                   className="absolute inset-0 w-full h-full z-10 border-0"
                 />
-                <a
-                  href={debate.videoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="absolute bottom-2 left-2 z-20 px-2 py-0.5 rounded bg-red-600/90 hover:bg-red-600 text-white text-[8px] font-bold shadow"
-                >
-                  Open on YouTube ↗
-                </a>
-              </>
-            ) : isInAppLiveCast ? (
-              <div className="absolute inset-0 w-full h-full z-10 bg-black flex items-center justify-center">
+              ) : isInAppLiveCast ? (
+                <div className="absolute inset-0 w-full h-full z-10 bg-black flex items-center justify-center">
+                  <video
+                    ref={liveVideoRef}
+                    autoPlay
+                    playsInline
+                    muted={isMuted}
+                    className="w-full h-full object-cover"
+                  />
+                  {liveFrameUrl && (
+                    <img
+                      src={liveFrameUrl}
+                      alt="Live Studio Broadcast"
+                      className="absolute inset-0 w-full h-full object-cover"
+                    />
+                  )}
+                  {!liveFrameUrl && (
+                    <div className="absolute bottom-3 px-3 py-1 rounded-full bg-black/75 border border-red-500/40 text-[9px] text-amber-300 font-bold">
+                      🔴 Connected to In-App Studio Live Feed...
+                    </div>
+                  )}
+                </div>
+              ) : (
                 <video
-                  ref={liveVideoRef}
+                  src={activeVideoUrl || 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4'}
                   autoPlay
                   playsInline
+                  controls={!debate.isLive}
+                  loop={Boolean(debate.isLive)}
                   muted={isMuted}
-                  className="w-full h-full object-cover"
+                  onError={() => {
+                    setHasVideoError(true);
+                    setActiveFeed('studio');
+                    showToast('Switched to Now9 Studio HD Live Feed');
+                  }}
+                  className="absolute inset-0 w-full h-full object-cover z-10"
                 />
-                {liveFrameUrl && (
-                  <img
-                    src={liveFrameUrl}
-                    alt="Live Studio Broadcast"
-                    className="absolute inset-0 w-full h-full object-cover"
-                  />
-                )}
-                {!liveFrameUrl && (
-                  <div className="absolute bottom-3 px-3 py-1 rounded-full bg-black/75 border border-red-500/40 text-[9px] text-amber-300 font-bold">
-                    🔴 Connected to In-App Studio Live Feed...
-                  </div>
-                )}
-              </div>
-            ) : (
-              <video
-                src={debate.videoUrl || 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4'}
-                autoPlay
-                playsInline
-                loop
-                muted={isMuted}
-                onError={() => {
-                  setHasVideoError(true);
-                  setActiveFeed('studio');
-                  showToast('Switched to Now9 Studio HD Live Feed');
-                }}
-                className="absolute inset-0 w-full h-full object-cover z-10"
-              />
+              )
             )
+          )}
+
+          {/* Floating live emoji reactions */}
+          {floatingReactions.length > 0 && (
+            <div className="absolute right-3 bottom-8 z-30 flex flex-col gap-0.5 pointer-events-none">
+              {floatingReactions.map((r) => (
+                <span key={r.id} className="text-base animate-bounce">{r.emoji}</span>
+              ))}
+            </div>
           )}
 
           {/* 3. Top Floating Overlays */}
@@ -4162,7 +4481,7 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
               {/* Viewers Badge */}
               <span className="px-1.5 py-0.5 rounded bg-black/70 backdrop-blur-md text-white text-[8px] font-semibold flex items-center gap-0.5 border border-white/10">
                 <Eye className="w-2.5 h-2.5 text-red-400" />
-                <span>{debate.views || '14.8K'}</span>
+                <span>{liveViewers !== null ? `${liveViewers} live` : (debate.views || '1 watching')}</span>
               </span>
             </div>
           </div>
@@ -4196,22 +4515,47 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
         </div>
 
         {/* Debate Title & Meta */}
-        <div className="p-3 border-b border-[#1A1A22]">
-          <h3 className="font-telugu text-xs font-bold text-white leading-snug">
-            {debate.title}
-          </h3>
-          <p className="text-[9px] text-gray-400 mt-0.5">
-            {debate.subtitle || `Host: ${debate.host || 'Now9 Prime Desk'} • 🌐 Visible to All Users (Global Broadcast)`}
-          </p>
-          <div className="flex items-center gap-2 text-[8px] text-gray-400 mt-1">
-            <span className="flex items-center gap-0.5">
-              <Clock className="w-2.5 h-2.5 text-amber-400" />
-              {debate.time || debate.date || 'Today, 07:30 PM'}
-            </span>
-            <span>•</span>
-            <span>{isLive ? 'Broadcasting Live from Studio' : `Duration: ${debate.duration || '28:40'}`}</span>
-          </div>
-        </div>
+        {(() => {
+          const dLang = getLanguageMeta(debate.language, debate.title);
+          const isTe = dLang.isTelugu;
+          return (
+            <div className="p-3 border-b border-[#1A1A22]">
+              <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                <span className="px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-300 text-[7.5px] font-bold">
+                  {dLang.flag} {dLang.label}
+                </span>
+                {debate.topic && (
+                  <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 text-[7.5px] font-bold">
+                    {debate.topic}
+                  </span>
+                )}
+              </div>
+              <h3 className={`text-xs sm:text-sm font-bold text-white leading-snug ${isTe ? 'font-telugu' : ''}`}>
+                {debate.title}
+              </h3>
+              <p className={`text-[9px] text-gray-400 mt-0.5 ${isTe ? 'font-telugu' : ''}`}>
+                {debate.subtitle ||
+                  (isTe
+                    ? `యాంకర్: ${debate.host || 'Now9 ప్రైమ్ డెస్క్'} • 🌐 అందరు పౌరులకు ప్రత్యక్ష ప్రసారం`
+                    : `Host: ${debate.host || 'Now9 Prime Desk'} • 🌐 Visible to All Users (Global Broadcast)`)}
+              </p>
+              <div className="flex items-center gap-2 text-[8px] text-gray-400 mt-1">
+                <span className="flex items-center gap-0.5">
+                  <Clock className="w-2.5 h-2.5 text-amber-400" />
+                  {debate.time || debate.date || 'Today, 07:30 PM'}
+                </span>
+                <span>•</span>
+                <span>
+                  {isLive
+                    ? isTe
+                      ? 'స్టూడియో నుండి ప్రత్యక్ష ప్రసారం'
+                      : 'Broadcasting Live from Studio'
+                    : `${isTe ? 'నిడివి' : 'Duration'}: ${debate.duration || '28:40'}`}
+                </span>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Panelists Horizontal Scroll */}
         <div className="p-3 border-b border-[#1A1A22]">
@@ -4243,32 +4587,99 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
           </div>
         </div>
 
-        {/* Live Chat Stream */}
+        {/* Live / Saved Chat Stream */}
         <div className="p-3">
-          <span className="text-[10px] font-bold text-white block mb-1.5 flex items-center gap-1">
-            <span>Live Chat</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-          </span>
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-[10px] font-bold text-white flex items-center gap-1">
+              <span>{isLive ? 'Live Chat' : isScheduledWaiting ? 'Pre-Show Q&A Chat' : 'Saved Live Chat Replay'}</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            </span>
+            <span className="text-[8px] text-gray-400">{messages.length} messages • No login needed</span>
+          </div>
 
           <div className="space-y-2">
-            {messages.map((msg) => (
-              <div key={msg.id} className="flex items-start gap-2">
-                <div className={`w-5 h-5 rounded-full ${msg.avatarBg} flex items-center justify-center text-[8px] font-bold text-white shrink-0`}>
-                  {msg.user.charAt(0)}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1">
-                    <span className="text-[9px] font-bold text-[#F5C754]">{msg.user}</span>
-                    <span className="text-[7px] text-gray-500">{msg.time}</span>
+            {messages.length === 0 ? (
+              <p className="text-[9.5px] text-gray-400 text-center py-4">
+                No chat messages yet. Say hello or ask the studio anchor a question!
+              </p>
+            ) : (
+              messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex items-start gap-2 rounded-xl p-1.5 ${
+                    msg.isAdminReply ? 'bg-amber-500/10 border border-amber-400/30' : ''
+                  }`}
+                >
+                  <div className={`w-5 h-5 rounded-full ${msg.avatarBg || 'bg-sky-600'} flex items-center justify-center text-[8px] font-bold shrink-0`}>
+                    {(msg.user || 'C').charAt(0)}
                   </div>
-                  <p className="font-telugu text-[9px] text-gray-200 leading-tight">
-                    {msg.text}
-                  </p>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className={`text-[9px] font-bold ${msg.isAdminReply ? 'text-amber-300' : 'text-[#F5C754]'}`}>
+                        {msg.user}
+                      </span>
+                      {msg.isAdminReply && (
+                        <span className="px-1 py-0 rounded bg-amber-400 text-black text-[7px] font-black uppercase">
+                          ADMIN
+                        </span>
+                      )}
+                      <span className="text-[7px] text-gray-500">{msg.time}</span>
+                    </div>
+                    {msg.replyToAuthor && (
+                      <p className="text-[8px] text-amber-200/75 italic mt-0.5">
+                        Replying to {msg.replyToAuthor}: &ldquo;{msg.replyToSnippet}&rdquo;
+                      </p>
+                    )}
+                  <p className="font-telugu text-[9px] text-gray-200 leading-tight mt-0.5">
+                      {msg.text}
+                    </p>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
+            <div ref={chatEndRef} />
           </div>
         </div>
+      </div>
+
+      {/* Quick Guest Name Editor Strip */}
+      <div className="px-3 py-1 bg-[#111118] border-t border-[#1C1C26] flex items-center justify-between gap-2 text-[9px] shrink-0">
+        {isEditingChatName ? (
+          <div className="flex items-center gap-1.5 flex-1">
+            <input
+              type="text"
+              value={guestChatName}
+              onChange={(e) => setGuestChatName(e.target.value)}
+              placeholder="Enter your chat display name..."
+              className="flex-1 bg-[#181822] border border-amber-400/50 rounded-lg px-2 py-0.5 text-[10px] text-white outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  if (guestChatName.trim()) localStorage.setItem('now9_guest_chat_name', guestChatName.trim());
+                } catch {}
+                setIsEditingChatName(false);
+              }}
+              className="px-2 py-0.5 rounded bg-amber-400 text-black font-black cursor-pointer"
+            >
+              Save
+            </button>
+          </div>
+        ) : (
+          <>
+            <span className="text-gray-400 truncate">
+              Chatting as: <strong className="text-amber-300">{guestChatName.trim() || 'Citizen Viewer'}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setIsEditingChatName(true)}
+              className="text-amber-400 hover:underline font-bold cursor-pointer shrink-0"
+            >
+              Change Name
+            </button>
+          </>
+        )}
       </div>
 
       {/* Quick Emoji Bar (Toggled with Smile button) */}
@@ -4320,6 +4731,7 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
 // 10. SCREEN NEWS: 24/7 VERIFIED NEWS SCREEN
 export function ScreenNews({ onBack, onNavigate }) {
   const [activeCategory, setActiveCategory] = useState('All');
+  const [langFilter, setLangFilter] = useState('all'); // 'all' | 'en' | 'te'
   const [toastMessage, setToastMessage] = useState(null);
   const [newsList, setNewsList] = useState(() => getPublishedNews());
   const [selectedArticle, setSelectedArticle] = useState(null);
@@ -4339,6 +4751,8 @@ export function ScreenNews({ onBack, onNavigate }) {
   const categories = ['All', 'Politics', 'Telangana', 'Andhra Pradesh', 'Mahabubnagar', 'Hyderabad'];
 
   const filteredNews = newsList.filter(item => {
+    const itemLang = getLanguageMeta(item.language, item.title).code;
+    if (langFilter !== 'all' && itemLang !== langFilter) return false;
     if (activeCategory === 'All') return true;
     if (activeCategory === 'Politics') return (item.tag === 'Breaking' || item.category === 'Elections 2026' || item.category === 'State Politics');
     if (activeCategory === 'Telangana') return (item.category === 'Telangana' || item.title.includes('తెలంగాణ'));
@@ -4433,7 +4847,7 @@ export function ScreenNews({ onBack, onNavigate }) {
                 <span>{selectedArticle.time} • {selectedArticle.reads}</span>
               </div>
 
-              <h1 className="font-telugu text-sm font-black text-white leading-snug">
+              <h1 className={`text-sm font-black text-white leading-snug ${getLanguageMeta(selectedArticle.language, selectedArticle.title).isTelugu ? 'font-telugu' : ''}`}>
                 {selectedArticle.title}
               </h1>
 
@@ -4444,7 +4858,7 @@ export function ScreenNews({ onBack, onNavigate }) {
                 </div>
               )}
 
-              <div className="pt-2 border-t border-[#1C2638] space-y-2.5 text-[10.5px] text-gray-200 leading-relaxed font-telugu">
+              <div className={`pt-2 border-t border-[#1C2638] space-y-2.5 text-[10.5px] text-gray-200 leading-relaxed ${getLanguageMeta(selectedArticle.language, selectedArticle.content || selectedArticle.title).isTelugu ? 'font-telugu' : ''}`}>
                 <p>{selectedArticle.content || selectedArticle.summary}</p>
                 {selectedArticle.content && selectedArticle.summary && selectedArticle.content !== selectedArticle.summary && (
                   <p className="text-gray-300">{selectedArticle.summary}</p>
@@ -4458,7 +4872,7 @@ export function ScreenNews({ onBack, onNavigate }) {
                   className="flex-1 py-2 px-3 rounded-xl bg-[#181C2A] hover:bg-[#22283B] border border-[#2B354D] text-gray-200 text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>All Stories</span>
+                  <span>{getLanguageMeta(selectedArticle.language, selectedArticle.title).isTelugu ? 'అన్ని వార్తలు' : 'All Stories'}</span>
                 </button>
                 <button
                   type="button"
@@ -4482,27 +4896,52 @@ export function ScreenNews({ onBack, onNavigate }) {
         </div>
       ) : (
         <>
-          {/* Filter Categories */}
-          <div className="px-3 py-2 border-b border-[#1A1A22] bg-[#0A0A0D] flex items-center gap-1.5 overflow-x-auto phone-scroll shrink-0">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setActiveCategory(cat)}
-                className={`px-2.5 py-1 rounded-full text-[9px] font-bold shrink-0 transition-all cursor-pointer ${
-                  activeCategory === cat
-                    ? 'bg-[#F5C754] text-black font-extrabold shadow-xs'
-                    : 'bg-[#16161D] text-gray-400 border border-[#23232C] hover:text-white'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+          {/* Filter Categories & Language Filter */}
+          <div className="px-3 py-2 border-b border-[#1A1A22] bg-[#0A0A0D] space-y-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto phone-scroll">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setActiveCategory(cat)}
+                  className={`px-2.5 py-1 rounded-full text-[9px] font-bold shrink-0 transition-all cursor-pointer ${
+                    activeCategory === cat
+                      ? 'bg-[#F5C754] text-black font-extrabold shadow-xs'
+                      : 'bg-[#16161D] text-gray-400 border border-[#23232C] hover:text-white'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[8px] text-gray-400 font-bold">Language:</span>
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'en', label: '🇬🇧 English' },
+                { id: 'te', label: '🇮🇳 తెలుగు' }
+              ].map((lf) => (
+                <button
+                  key={lf.id}
+                  type="button"
+                  onClick={() => setLangFilter(lf.id)}
+                  className={`px-2 py-0.5 rounded-full text-[8px] font-bold cursor-pointer ${
+                    langFilter === lf.id
+                      ? 'bg-purple-500 text-white'
+                      : 'bg-[#16161D] text-gray-400 border border-[#23232C]'
+                  }`}
+                >
+                  {lf.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* News Feed List */}
           <div className="flex-1 min-h-0 px-3 py-2.5 overflow-y-auto phone-scroll touch-pan-y space-y-2.5 pb-6">
-            {filteredNews.map((news) => (
+            {filteredNews.map((news) => {
+              const nLang = getLanguageMeta(news.language, news.title);
+              return (
               <div
                 key={news.id}
                 onClick={() => {
@@ -4529,31 +4968,37 @@ export function ScreenNews({ onBack, onNavigate }) {
                 }}
                 className="p-2.5 rounded-2xl bg-[#11141E] border border-[#1E293B] hover:border-[#F5C754]/50 cursor-pointer transition-all space-y-2 group shadow-sm active:scale-[0.99]"
               >
-                <div className="flex items-center justify-between">
-                  <span className={`text-[7.5px] font-extrabold px-1.5 py-0.5 rounded-full border ${news.tagColor}`}>
-                    {news.tag}
-                  </span>
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className={`text-[7.5px] font-extrabold px-1.5 py-0.5 rounded-full border ${news.tagColor}`}>
+                      {news.tag}
+                    </span>
+                    <span className="text-[7px] font-bold px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300">
+                      {nLang.flag} {nLang.short}
+                    </span>
+                  </div>
                   <span className="text-[7.5px] text-gray-400 font-mono">
                     {news.time} • {news.reads}
                   </span>
                 </div>
 
-                <h3 className="font-telugu text-[12px] font-bold text-white group-hover:text-[#F5C754] transition-colors leading-snug">
+                <h3 className={`text-[12px] font-bold text-white group-hover:text-[#F5C754] transition-colors leading-snug ${nLang.isTelugu ? 'font-telugu' : ''}`}>
                   {news.title}
                 </h3>
 
-                <p className="font-telugu text-[9px] text-gray-300 leading-relaxed line-clamp-2">
+                <p className={`text-[9px] text-gray-300 leading-relaxed line-clamp-2 ${nLang.isTelugu ? 'font-telugu' : ''}`}>
                   {news.summary}
                 </p>
 
                 <div className="flex items-center justify-between pt-1 border-t border-[#1C2638] text-[8px] text-gray-400">
                   <span className="font-medium text-amber-300/80">{news.source}</span>
                   <span className="font-bold text-[#F5C754] flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
-                    Read Full Story →
+                    {nLang.isTelugu ? 'పూర్తి కథనం చదవండి →' : 'Read Full Story →'}
                   </span>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}
@@ -4946,7 +5391,9 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
                       {t.status} • +{t.pointsReward} pts
                     </span>
                   </div>
-                  <h4 className="text-[11px] font-extrabold text-white">{t.title}</h4>
+                  <h4 className={`text-[11px] font-extrabold text-white ${getLanguageMeta(t.language, t.title).isTelugu ? 'font-telugu' : ''}`}>
+                    {getLocalizedText(t.title, t.teluguTitle, t.language)}
+                  </h4>
                   {t.description && <p className="text-[9px] text-gray-400">{t.description}</p>}
                   {t.status === 'COMPLETED' && t.winnerName && (
                     <div className="pt-1 text-[9px] font-bold text-emerald-400">
@@ -5140,17 +5587,12 @@ export function PhoneFrame({ children, title = null, stepBadge = null, isCard = 
 
   return (
     <div className="w-full h-full min-h-0 flex flex-col items-center justify-center p-0">
-      {/* Responsive Phone Chassis (Full edge-to-edge on mobile, sleek frame on desktop) */}
+      {/* Responsive App Shell (Full edge-to-edge on mobile, spacious frame on tablet & desktop) */}
       <div 
-        className="relative w-full max-w-full sm:max-w-[390px] md:max-w-[420px] h-[100dvh] max-h-[100dvh] sm:h-[min(780px,calc(100vh-60px))] sm:rounded-[42px] sm:p-[6px] sm:bg-gradient-to-b sm:from-[#3E382A] sm:via-[#1E1E22] sm:to-[#322B1C] sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:border sm:border-[#52482E]/80 transition-all duration-300 flex flex-col min-h-0 overflow-hidden"
+        className="relative w-full max-w-full sm:max-w-[600px] md:max-w-[740px] lg:max-w-[920px] xl:max-w-[1060px] h-[100dvh] max-h-[100dvh] sm:h-[min(860px,calc(100vh-44px))] sm:rounded-[28px] sm:p-[4px] sm:bg-gradient-to-b sm:from-[#3E382A] sm:via-[#1E1E22] sm:to-[#322B1C] sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:border sm:border-[#52482E]/80 transition-all duration-300 flex flex-col min-h-0 overflow-hidden"
       >
-        {/* Dynamic Island / Notch (Desktop only) */}
-        <div className="hidden sm:flex absolute top-2.5 left-1/2 transform -translate-x-1/2 w-20 h-3.5 bg-black rounded-full z-40 items-center justify-center pointer-events-none">
-          <div className="w-2 h-2 rounded-full bg-[#111116] ml-6"></div>
-        </div>
-
         {/* Screen Container */}
-        <div className="w-full h-full min-h-0 sm:rounded-[36px] overflow-hidden bg-[#0A0A0D] sm:border sm:border-black/90 relative flex flex-col">
+        <div className="w-full h-full min-h-0 sm:rounded-[24px] overflow-hidden bg-[#0A0A0D] sm:border sm:border-black/90 relative flex flex-col">
           {children}
         </div>
       </div>

@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { env, isAllowedCorsOrigin } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { ROLES } from '../constants/roles.js';
+import { Broadcast } from '../models/Broadcast.js';
 
 let ioInstance = null;
 
@@ -65,6 +66,37 @@ export function initSockets(httpServer) {
     socket.on('subscribe:admin', () => {
       if (socket.user && (socket.user.role === ROLES.ADMIN || socket.user.role === ROLES.SUPER_ADMIN)) {
         socket.join('admin');
+      }
+    });
+
+    socket.on('subscribe:broadcast', (broadcastId) => {
+      if (!broadcastId) return;
+      const room = `broadcast:${broadcastId}`;
+      socket.join(room);
+      socket.data.broadcastRoom = room;
+      socket.data.broadcastId = broadcastId;
+      const count = ioInstance.sockets.adapter.rooms.get(room)?.size || 1;
+      ioInstance.to(room).emit('broadcast:viewers', { broadcastId, viewers: count });
+      Broadcast.updateOne(
+        { _id: broadcastId, isLive: true },
+        { $set: { viewers: count }, $max: { peakViewers: count } }
+      ).catch(() => {});
+    });
+
+    socket.on('unsubscribe:broadcast', (broadcastId) => {
+      if (!broadcastId) return;
+      const room = `broadcast:${broadcastId}`;
+      socket.leave(room);
+      const count = ioInstance.sockets.adapter.rooms.get(room)?.size || 0;
+      ioInstance.to(room).emit('broadcast:viewers', { broadcastId, viewers: count });
+    });
+
+    socket.on('broadcast:reaction', ({ broadcastId, emoji = '❤️' } = {}) => {
+      if (broadcastId) {
+        ioInstance.to(`broadcast:${broadcastId}`).emit('broadcast:reaction', {
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          emoji: String(emoji).slice(0, 8)
+        });
       }
     });
 
@@ -199,6 +231,14 @@ export function initSockets(httpServer) {
       if (socket.data?.socialLiveRoom) {
         ioInstance.to(`social-live:${socket.data.socialLiveRoom}`).emit('social:live-ended', {
           liveRoomId: socket.data.socialLiveRoom
+        });
+      }
+      if (socket.data?.broadcastId) {
+        const room = `broadcast:${socket.data.broadcastId}`;
+        const remaining = ioInstance.sockets.adapter.rooms.get(room)?.size || 0;
+        ioInstance.to(room).emit('broadcast:viewers', {
+          broadcastId: socket.data.broadcastId,
+          viewers: Math.max(0, remaining)
         });
       }
     });

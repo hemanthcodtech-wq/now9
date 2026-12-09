@@ -5,6 +5,7 @@ const bossVideoSchema = new mongoose.Schema(
     videoCode: { type: String, required: true, unique: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 250 },
     description: { type: String, trim: true, default: '', maxlength: 1500 },
+    language: { type: String, enum: ['en', 'te'], default: 'en', index: true },
     videoType: {
       type: String,
       enum: ['LIVE_STREAM', 'EPISODE', 'TASK_CLIP', 'ELIMINATION', 'PROMO'],

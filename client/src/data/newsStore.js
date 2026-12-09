@@ -33,9 +33,10 @@ export function getPublishedNews() {
   }
 }
 
-export function publishNewsItem({ title, category = 'Mahabubnagar', summary = '', content = '', img = '' }) {
+export function publishNewsItem({ title, language = 'en', category = 'Mahabubnagar', summary = '', content = '', img = '' }) {
   if (typeof window === 'undefined') return null;
   const current = getPublishedNews();
+  const resolvedLang = language === 'te' ? 'te' : 'en';
 
   const tagColors = {
     Breaking: 'bg-red-500/20 text-red-400 border-red-500/30',
@@ -51,8 +52,18 @@ export function publishNewsItem({ title, category = 'Mahabubnagar', summary = ''
     tag: category === 'Elections 2026' ? 'Breaking' : category,
     tagColor: tagColors[category] || 'bg-amber-500/20 text-amber-300 border-amber-400/30',
     title: title.trim(),
-    summary: summary.trim() || `${category} పరిధిలో తాజా విశేషాలు మరియు ప్రభుత్వ నిర్ణయాల ప్రత్యక్ష నివేదిక.`,
-    content: content.trim() || summary.trim() || `${category} పరిధిలో తాజా విశేషాలు మరియు ప్రభుత్వ నిర్ణయాల ప్రత్యక్ష నివేదిక.`,
+    language: resolvedLang,
+    summary:
+      summary.trim() ||
+      (resolvedLang === 'te'
+        ? `${category} పరిధిలో తాజా విశేషాలు మరియు ప్రభుత్వ నిర్ణయాల ప్రత్యక్ష నివేదిక.`
+        : `${category} latest update and citizen report.`),
+    content:
+      content.trim() ||
+      summary.trim() ||
+      (resolvedLang === 'te'
+        ? `${category} పరిధిలో తాజా విశేషాలు మరియు ప్రభుత్వ నిర్ణయాల ప్రత్యక్ష నివేదిక.`
+        : `${category} latest update and citizen report.`),
     time: 'Just now',
     reads: '0 readers',
     category,
@@ -70,6 +81,7 @@ export function publishNewsItem({ title, category = 'Mahabubnagar', summary = ''
   publicService
     .publishNews({
       title: newItem.title,
+      language: newItem.language,
       category: newItem.category,
       summary: newItem.summary,
       content: newItem.content,
@@ -118,6 +130,7 @@ export async function updateNewsItem(id, updates) {
   try {
     const res = await publicService.updateNews(id, {
       ...(updates.title !== undefined ? { title: updates.title } : {}),
+      ...(updates.language !== undefined ? { language: updates.language } : {}),
       ...(updates.category !== undefined ? { category: updates.category, district: updates.category } : {}),
       ...(updates.summary !== undefined ? { summary: updates.summary } : {}),
       ...(updates.content !== undefined ? { content: updates.content } : {}),
@@ -145,6 +158,7 @@ export async function syncNewsFromServer() {
             ? 'bg-red-500/20 text-red-400 border-red-500/30'
             : 'bg-amber-500/20 text-amber-300 border-amber-400/30'),
         title: item.title,
+        language: item.language || 'en',
         summary: item.summary || item.content || '',
         content: item.content || item.summary || '',
         district: item.district || '',

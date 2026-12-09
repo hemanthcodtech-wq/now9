@@ -1,15 +1,76 @@
-import { api } from './api';
+import { api, invalidateApiGetCache } from './api';
 
 export const surveyService = {
   list: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return api.get(`/surveys${qs ? `?${qs}` : ''}`);
   },
+  getById: (surveyId) => api.get(`/surveys/${surveyId}`),
   getBySlug: (slug) => api.get(`/surveys/by-slug/${encodeURIComponent(slug)}`),
-  submitResponse: (surveyId, payload) => api.post(`/surveys/${surveyId}/responses`, payload),
+  create: async (payload) => {
+    const res = await api.post('/surveys', payload);
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  update: async (surveyId, payload) => {
+    const res = await api.patch(`/surveys/${surveyId}`, payload);
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  remove: async (surveyId) => {
+    const res = await api.del(`/surveys/${surveyId}`);
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  publish: async (surveyId) => {
+    const res = await api.post(`/surveys/${surveyId}/publish`, {});
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  pause: async (surveyId) => {
+    const res = await api.post(`/surveys/${surveyId}/pause`, {});
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  resume: async (surveyId) => {
+    const res = await api.post(`/surveys/${surveyId}/resume`, {});
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  close: async (surveyId) => {
+    const res = await api.post(`/surveys/${surveyId}/close`, {});
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  duplicate: async (surveyId) => {
+    const res = await api.post(`/surveys/${surveyId}/duplicate`, {});
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  submitResponse: async (surveyId, payload) => {
+    const res = await api.post(`/surveys/${surveyId}/responses`, payload);
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
   addQuestion: (surveyId, question) => api.post(`/surveys/${surveyId}/questions`, question),
   deleteQuestion: (surveyId, questionId) => api.del(`/surveys/${surveyId}/questions/${questionId}`),
-  getAnalytics: (surveyId) => api.get(`/surveys/${surveyId}/analytics`)
+  getAnalytics: (surveyId) => api.get(`/surveys/${surveyId}/analytics`, { noCache: true }),
+  listResponses: (surveyId, params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return api.get(`/surveys/${surveyId}/responses${qs ? `?${qs}` : ''}`, { noCache: true });
+  },
+  exportCsv: (surveyId) => api.get(`/surveys/${surveyId}/export`, { rawResponse: true }),
+  saveDecision: async (surveyId, payload) => {
+    const res = await api.post(`/surveys/${surveyId}/decision`, payload);
+    invalidateApiGetCache('/surveys');
+    return res;
+  },
+  listTemplates: (category = 'All') =>
+    api.get(`/surveys/templates${category && category !== 'All' ? `?category=${encodeURIComponent(category)}` : ''}`, {
+      noCache: true
+    }),
+  createTemplate: (payload) => api.post('/surveys/templates', payload),
+  deleteTemplate: (templateId) => api.del(`/surveys/templates/${templateId}`)
 };
 
 export const pollService = {

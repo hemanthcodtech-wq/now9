@@ -2,6 +2,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { Survey } from '../models/Survey.js';
 import { SurveyResponse } from '../models/SurveyResponse.js';
 import { Category } from '../models/Category.js';
+import { Constituency } from '../models/Constituency.js';
+import { QuestionTemplate } from '../models/QuestionTemplate.js';
+import { env } from '../config/env.js';
 import { ROLES, SURVEY_STATUS } from '../constants/roles.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendPaginated, sendSuccess } from '../utils/response.js';
@@ -13,11 +16,12 @@ export const listSurveys = asyncHandler(async (req, res) => {
   const { page, limit, skip, sort } = parsePagination(req.query, ['createdAt', 'publishedAt', 'title']);
   const isPrivileged = req.user && [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.SURVEY_CREATOR].includes(req.user.role);
 
+  const andClauses = [];
   const filter = {};
   const now = new Date();
   if (!isPrivileged || req.query.publicOnly === 'true') {
     filter.visibility = 'PUBLIC';
-    filter.$and = [
+    andClauses.push(
       {
         $or: [
           { status: SURVEY_STATUS.PUBLISHED },
@@ -26,9 +30,54 @@ export const listSurveys = asyncHandler(async (req, res) => {
       },
       { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
       { $or: [{ endDate: null }, { endDate: { $gte: now } }] }
-    ];
+    );
   } else if (req.query.status) {
     filter.status = req.query.status;
+  } else if (req.query.activeState === 'active') {
+    andClauses.push(
+      {
+        $or: [
+          { status: SURVEY_STATUS.PUBLISHED },
+          { status: SURVEY_STATUS.SCHEDULED, startDate: { $lte: now } }
+        ]
+      },
+      { $or: [{ startDate: null }, { startDate: { $lte: now } }] },
+      { $or: [{ endDate: null }, { endDate: { $gte: now } }] }
+    );
+  } else if (req.query.activeState === 'inactive') {
+    andClauses.push({
+      $or: [
+        { status: { $in: [SURVEY_STATUS.DRAFT, SURVEY_STATUS.PAUSED, SURVEY_STATUS.CLOSED, SURVEY_STATUS.ARCHIVED] } },
+        { endDate: { $lt: now } }
+      ]
+    });
+  }
+
+  // Constituency & State Targeting Filter
+  const constituencyKey = req.query.constituencyKey ? String(req.query.constituencyKey).toLowerCase().trim() : '';
+  let stateFilter = req.query.state ? String(req.query.state).trim() : '';
+  if (constituencyKey) {
+    if (!stateFilter) {
+      const cDoc = await Constituency.findOne({ constituencyKey }).select('state').lean();
+      if (cDoc?.state) stateFilter = cDoc.state;
+    }
+    const targetOr = [
+      { 'targetAudience.scope': { $exists: false } },
+      { 'targetAudience.scope': 'ALL' },
+      { 'targetAudience.scope': 'SELECTED_CONSTITUENCIES', 'targetAudience.constituencyKeys': constituencyKey }
+    ];
+    if (stateFilter) {
+      targetOr.push({ 'targetAudience.scope': 'STATE', 'targetAudience.states': stateFilter });
+    }
+    andClauses.push({ $or: targetOr });
+  } else if (stateFilter) {
+    andClauses.push({
+      $or: [
+        { 'targetAudience.scope': { $exists: false } },
+        { 'targetAudience.scope': 'ALL' },
+        { 'targetAudience.scope': 'STATE', 'targetAudience.states': stateFilter }
+      ]
+    });
   }
 
   if (req.query.category) {
@@ -40,10 +89,15 @@ export const listSurveys = asyncHandler(async (req, res) => {
 
   if (req.query.featured === 'true') filter.featured = true;
   if (req.query.surveyType) filter.surveyType = req.query.surveyType;
+  if (req.query.language && ['en', 'te'].includes(req.query.language)) filter.language = req.query.language;
 
   const searchRegex = buildSafeRegex(req.query.search);
   if (searchRegex) {
-    filter.$or = [{ title: searchRegex }, { description: searchRegex }, { tags: searchRegex }];
+    andClauses.push({ $or: [{ title: searchRegex }, { description: searchRegex }, { tags: searchRegex }] });
+  }
+
+  if (andClauses.length > 0) {
+    filter.$and = andClauses;
   }
 
   const [items, total] = await Promise.all([
@@ -51,7 +105,21 @@ export const listSurveys = asyncHandler(async (req, res) => {
     Survey.countDocuments(filter)
   ]);
 
-  return sendPaginated(res, { message: 'Surveys fetched', data: items, page, limit, total });
+  const surveyIds = items.map((s) => s._id);
+  const responseCounts = surveyIds.length
+    ? await SurveyResponse.aggregate([
+        { $match: { surveyId: { $in: surveyIds }, responseStatus: 'SUBMITTED' } },
+        { $group: { _id: '$surveyId', count: { $sum: 1 } } }
+      ])
+    : [];
+  const countMap = new Map(responseCounts.map((r) => [String(r._id), r.count]));
+  const enriched = items.map((s) => ({
+    ...s,
+    totalResponses: countMap.get(String(s._id)) || 0,
+    isCurrentlyOpen: surveyService.isSurveyCurrentlyOpen(s, now)
+  }));
+
+  return sendPaginated(res, { message: 'Surveys fetched', data: enriched, page, limit, total });
 });
 
 export const listFeaturedSurveys = asyncHandler(async (_req, res) => {
@@ -317,4 +385,91 @@ export const exportSurveyResponses = asyncHandler(async (req, res) => {
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="survey-${survey.slug}.csv"`);
   return res.status(200).send(csv);
+});
+
+export const saveSurveyDecision = asyncHandler(async (req, res) => {
+  const survey = await Survey.findById(req.params.id);
+  await surveyService.assertSurveyWriteAccess(survey, req.user);
+  survey.decisionSummary = req.body.decisionSummary;
+  survey.conclusionStatus = req.body.conclusionStatus || 'CONCLUDED';
+  survey.concludedAt = new Date();
+  await survey.save();
+  return sendSuccess(res, { message: 'Executive decision saved', data: survey });
+});
+
+async function ensureStarterQuestionTemplates() {
+  if (env.NODE_ENV === 'test') return;
+  const count = await QuestionTemplate.estimatedDocumentCount();
+  if (count > 0) return;
+  await QuestionTemplate.insertMany([
+    {
+      questionText: 'Which political party / alliance do you trust most for your constituency development?',
+      teluguText: 'మీ నియోజకవర్గ అభివృద్ధికి ఏ పార్టీపై మీకు అత్యధిక నమ్మకం ఉంది?',
+      category: 'Party Preference',
+      questionType: 'SINGLE_CHOICE',
+      isPartyOptionQuestion: true,
+      options: [
+        { optionId: 'tpl_p1', text: 'TDP (కూటమి / Kutami)', symbol: '🚲', color: '#F5C754', displayOrder: 0 },
+        { optionId: 'tpl_p2', text: 'YSRCP', symbol: '🌀', color: '#38BDF8', displayOrder: 1 },
+        { optionId: 'tpl_p3', text: 'Congress (INC)', symbol: '✋', color: '#22C55E', displayOrder: 2 },
+        { optionId: 'tpl_p4', text: 'BRS', symbol: '🚗', color: '#EC4899', displayOrder: 3 },
+        { optionId: 'tpl_p5', text: 'BJP', symbol: '🪷', color: '#FB923C', displayOrder: 4 },
+        { optionId: 'tpl_p6', text: 'JSP - JanaSena', symbol: '🥛', color: '#EF4444', displayOrder: 5 }
+      ]
+    },
+    {
+      questionText: 'What is the #1 urgent issue in your constituency that needs immediate government action?',
+      teluguText: 'మీ నియోజకవర్గంలో తక్షణమే పరిష్కరించాల్సిన ప్రధాన సమస్య ఏమిటి?',
+      category: 'Civic Priorities',
+      questionType: 'SINGLE_CHOICE',
+      options: [
+        { optionId: 'tpl_c1', text: 'Roads, Drainage & Drinking Water', displayOrder: 0 },
+        { optionId: 'tpl_c2', text: 'Youth Jobs & Skill Centers', displayOrder: 1 },
+        { optionId: 'tpl_c3', text: 'Farmer Irrigation & MSP Support', displayOrder: 2 },
+        { optionId: 'tpl_c4', text: 'Healthcare & Govt Schools', displayOrder: 3 }
+      ]
+    },
+    {
+      questionText: 'How do you rate the current MLA / local administration performance in your area?',
+      teluguText: 'మీ ప్రాంతంలో ప్రస్తుత ప్రజాప్రతినిధి పనితీరును ఎలా రేట్ చేస్తారు?',
+      category: 'Governance Rating',
+      questionType: 'SINGLE_CHOICE',
+      options: [
+        { optionId: 'tpl_g1', text: 'Excellent / Very Satisfied', displayOrder: 0 },
+        { optionId: 'tpl_g2', text: 'Good / Moderate Progress', displayOrder: 1 },
+        { optionId: 'tpl_g3', text: 'Needs Major Improvement', displayOrder: 2 },
+        { optionId: 'tpl_g4', text: 'Dissatisfied', displayOrder: 3 }
+      ]
+    }
+  ]).catch(() => {});
+}
+
+export const listQuestionTemplates = asyncHandler(async (req, res) => {
+  await ensureStarterQuestionTemplates();
+  const filter = {};
+  if (req.query.category && req.query.category !== 'All') {
+    filter.category = req.query.category;
+  }
+  const templates = await QuestionTemplate.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+  return sendSuccess(res, { message: 'Reusable question bank fetched', data: templates });
+});
+
+export const createQuestionTemplate = asyncHandler(async (req, res) => {
+  const options = (req.body.options || []).map((opt, idx) => ({
+    ...opt,
+    optionId: opt.optionId || `tpl_opt_${idx + 1}_${uuidv4().slice(0, 4)}`,
+    displayOrder: opt.displayOrder ?? idx
+  }));
+  const tpl = await QuestionTemplate.create({
+    ...req.body,
+    options,
+    createdBy: req.user._id
+  });
+  return sendSuccess(res, { statusCode: 201, message: 'Question saved to reusable bank', data: tpl });
+});
+
+export const deleteQuestionTemplate = asyncHandler(async (req, res) => {
+  const deleted = await QuestionTemplate.findByIdAndDelete(req.params.templateId);
+  if (!deleted) throw new NotFoundError('Saved question template not found');
+  return sendSuccess(res, { message: 'Saved question removed from bank' });
 });

@@ -45,6 +45,7 @@ export function uploadCommonTalksVideo(videoData) {
     id: `ct-user-${Date.now()}`,
     title: videoData.title?.trim() || 'Citizen Video Opinion',
     caption: videoData.caption?.trim() || videoData.title?.trim() || 'Shared via Now9 Common Talks',
+    language: videoData.language === 'te' ? 'te' : 'en',
     author: videoData.author?.trim() || 'Citizen Voice',
     authorHandle: videoData.authorHandle?.trim() || `@${(videoData.author || 'citizen').toLowerCase().replace(/\s+/g, '_')}`,
     role: videoData.role || 'Citizen Voice',
@@ -82,6 +83,7 @@ export function uploadCommonTalksVideo(videoData) {
     .createVideo({
       title: newPost.title,
       caption: newPost.caption,
+      language: newPost.language,
       videoUrl: newPost.videoUrl,
       thumbnailUrl: newPost.thumbnail,
       authorName: newPost.author,
@@ -154,6 +156,7 @@ export async function syncCommonTalksFromServer() {
         dbId: v._id,
         title: v.title,
         caption: v.caption || v.title,
+        language: v.language || 'en',
         author: v.authorName || 'Citizen Voice',
         authorHandle: v.authorHandle || '@citizen',
         role: v.role || 'Citizen',

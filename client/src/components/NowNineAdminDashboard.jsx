@@ -56,9 +56,15 @@ import {
   LayoutDashboard,
   LogOut,
   ChevronDown,
-  Pencil
+  Pencil,
+  Film,
+  ClipboardList
 } from 'lucide-react';
 import LiveStreamModal from './LiveStreamModal';
+import AdminBroadcastStudio from './AdminBroadcastStudio';
+import AdminStreamRecordings from './AdminStreamRecordings';
+import AdminConstitutionalSurveys from './AdminConstitutionalSurveys';
+import AdminLanguageSelector from './AdminLanguageSelector';
 import { getStoredBallotData, recordLiveBallot, resetAllBallotsToZero, syncBallotsFromServer, VOTE_CAST_EVENT } from '../data/voteStore';
 import { invalidateApiGetCache } from '../services/api';
 import { authService } from '../services/authService';
@@ -159,6 +165,7 @@ export default function NowNineAdminDashboard({
   const [adminResponsesList, setAdminResponsesList] = useState([]);
   const [isCreatePollOpen, setIsCreatePollOpen] = useState(false);
   const [newPollTitle, setNewPollTitle] = useState('');
+  const [newPollLanguage, setNewPollLanguage] = useState('en');
   const [newPollDescription, setNewPollDescription] = useState('');
   const [newPollConstituency, setNewPollConstituency] = useState('');
   const [newPollResultVisibility, setNewPollResultVisibility] = useState('PUBLIC');
@@ -1024,6 +1031,7 @@ export default function NowNineAdminDashboard({
 
   const [isAddQuestionModalOpen, setIsAddQuestionModalOpen] = useState(false);
   const [newQuestionCategory, setNewQuestionCategory] = useState('');
+  const [newQuestionLanguage, setNewQuestionLanguage] = useState('en');
   const [newQuestionText, setNewQuestionText] = useState('');
   const [newQuestionOptions, setNewQuestionOptions] = useState([
     'చాలా బాగుంది (Very Good)',
@@ -1048,9 +1056,11 @@ export default function NowNineAdminDashboard({
     const newQ = {
       step: nextStep,
       id: `q${nextStep}_${Date.now()}`,
+      language: newQuestionLanguage,
       headerLabel: `${nextStep} of ${nextStep}`,
       category: newQuestionCategory.trim() || `Priority #${nextStep}: స్థానిక సమస్యలు (Civic Issue)`,
       question: newQuestionText.trim(),
+      teluguText: newQuestionLanguage === 'te' ? newQuestionText.trim() : '',
       options: validOptions,
       defaultSelected: 0,
       isCustom: true
@@ -1069,6 +1079,7 @@ export default function NowNineAdminDashboard({
           questionId: newQ.id,
           category: newQ.category,
           questionText: newQ.question,
+          teluguText: newQ.teluguText || '',
           questionType: 'SINGLE_CHOICE',
           isCustom: true,
           options: validOptions.map((text, idx) => ({ optionId: `${newQ.id}_o${idx}`, text, displayOrder: idx }))
@@ -1147,6 +1158,7 @@ export default function NowNineAdminDashboard({
 
   // Boss Tasks Builder State
   const [newBossTaskTitle, setNewBossTaskTitle] = useState('');
+  const [newBossTaskLanguage, setNewBossTaskLanguage] = useState('en');
   const [newBossTaskDesc, setNewBossTaskDesc] = useState('');
   const [newBossTaskType, setNewBossTaskType] = useState('CAPTAINCY');
   const [newBossTaskPoints, setNewBossTaskPoints] = useState(25);
@@ -1156,6 +1168,7 @@ export default function NowNineAdminDashboard({
 
   // Boss Video Stream Publisher State
   const [newBossVidTitle, setNewBossVidTitle] = useState('');
+  const [newBossVidLanguage, setNewBossVidLanguage] = useState('en');
   const [newBossVidType, setNewBossVidType] = useState('EPISODE');
   const [newBossVidUrl, setNewBossVidUrl] = useState('');
   const [newBossVidLive, setNewBossVidLive] = useState(false);
@@ -1163,6 +1176,7 @@ export default function NowNineAdminDashboard({
 
   // Admin Video Catalog Publisher State
   const [newAdminVidTitle, setNewAdminVidTitle] = useState('');
+  const [newAdminVidLanguage, setNewAdminVidLanguage] = useState('en');
   const [newAdminVidCategory, setNewAdminVidCategory] = useState('Public');
   const [newAdminVidUrl, setNewAdminVidUrl] = useState('');
   const [newAdminVidCaption, setNewAdminVidCaption] = useState('');
@@ -1246,6 +1260,8 @@ export default function NowNineAdminDashboard({
     try {
       await publicService.createBossTask({
         title: newBossTaskTitle.trim(),
+        teluguTitle: newBossTaskLanguage === 'te' ? newBossTaskTitle.trim() : '',
+        language: newBossTaskLanguage,
         description: newBossTaskDesc.trim(),
         taskType: newBossTaskType,
         pointsReward: Number(newBossTaskPoints) || 25,
@@ -1296,6 +1312,7 @@ export default function NowNineAdminDashboard({
       const url = newBossVidUrl.trim();
       await publicService.createBossVideo({
         title: newBossVidTitle.trim(),
+        language: newBossVidLanguage,
         videoType: newBossVidType,
         videoUrl: url,
         thumbnailUrl: getYouTubeThumbnailUrl(url) || '/assets/news_debate_studio.jpg',
@@ -1345,6 +1362,7 @@ export default function NowNineAdminDashboard({
       await publicService.createVideo({
         title: newAdminVidTitle.trim(),
         caption: newAdminVidCaption.trim() || newAdminVidTitle.trim(),
+        language: newAdminVidLanguage,
         category: newAdminVidCategory,
         videoUrl: url,
         thumbnailUrl: getYouTubeThumbnailUrl(url) || '/assets/news_debate_studio.jpg'
@@ -1367,11 +1385,13 @@ export default function NowNineAdminDashboard({
   // Live News Management (Connected to News Store)
   const [newsFeed, setNewsFeed] = useState(() => getPublishedNews());
   const [newNewsTitle, setNewNewsTitle] = useState('');
+  const [newNewsLanguage, setNewNewsLanguage] = useState('en');
   const [newNewsContent, setNewNewsContent] = useState('');
   const [newNewsImg, setNewNewsImg] = useState('');
   const [newNewsCategory, setNewNewsCategory] = useState('Mahabubnagar');
   const [isAddNewsQuickModalOpen, setIsAddNewsQuickModalOpen] = useState(false);
   const [quickNewsTitle, setQuickNewsTitle] = useState('');
+  const [quickNewsLanguage, setQuickNewsLanguage] = useState('en');
   const [quickNewsContent, setQuickNewsContent] = useState('');
   const [quickNewsImg, setQuickNewsImg] = useState('');
   const [quickNewsCategory, setQuickNewsCategory] = useState('Almasguda');
@@ -1382,6 +1402,7 @@ export default function NowNineAdminDashboard({
     if (!editingNewsItem?.id || !editingNewsItem.title?.trim()) return;
     await updateNewsItem(editingNewsItem.id, {
       title: editingNewsItem.title.trim(),
+      language: editingNewsItem.language === 'te' ? 'te' : 'en',
       category: editingNewsItem.category || 'Telangana',
       summary: editingNewsItem.summary || '',
       content: editingNewsItem.content || '',
@@ -1400,6 +1421,7 @@ export default function NowNineAdminDashboard({
     }
     const published = publishNewsItem({
       title: quickNewsTitle.trim(),
+      language: quickNewsLanguage,
       content: quickNewsContent.trim(),
       img: quickNewsImg.trim(),
       category: quickNewsCategory.trim() || 'Almasguda'
@@ -1429,6 +1451,7 @@ export default function NowNineAdminDashboard({
     }
     const published = publishNewsItem({
       title: newNewsTitle.trim(),
+      language: newNewsLanguage,
       content: newNewsContent.trim(),
       img: newNewsImg.trim(),
       category: newNewsCategory
@@ -1467,6 +1490,7 @@ export default function NowNineAdminDashboard({
     try {
       const created = await pollService.create({
         title: cleanedTitle,
+        language: newPollLanguage,
         description: newPollDescription.trim() || undefined,
         constituencyKey: newPollConstituency || undefined,
         options: cleanedOptions,
@@ -1638,88 +1662,90 @@ export default function NowNineAdminDashboard({
         />
       )}
 
-      {/* Left Sidebar Navigation (Matching Mockup: Dark Background, Golden Landmark Logo, Vertical Yellow Active Pill) */}
+      {/* Left Sidebar Navigation (Scrollable middle nav so all items including Constitutional Surveys fit cleanly) */}
       <aside className={`
-        fixed lg:sticky top-0 left-0 h-screen w-64 bg-[#131417] text-white flex flex-col justify-between shrink-0 p-4 border-r border-[#202227] z-50 transition-transform duration-300
+        fixed lg:sticky top-0 left-0 h-screen w-64 bg-[#131417] text-white flex flex-col shrink-0 border-r border-[#202227] z-50 transition-transform duration-300
         ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
       `}>
-        <div>
-          {/* Top Circular Logo & Admin Header */}
-          <div className="flex flex-col items-center justify-center pt-2 pb-5 border-b border-[#202227]/80 text-center relative">
-            <button
-              type="button"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="lg:hidden absolute top-1 right-1 text-gray-400 hover:text-white p-1"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <div className="w-14 h-14 rounded-full bg-[#1C1E24] border-2 border-[#F5C754] flex items-center justify-center text-[#F5C754] shadow-lg shadow-amber-500/10 mb-2.5">
-              <Landmark className="w-7 h-7" />
-            </div>
-            <h2 className="text-base font-black text-white tracking-wide">
-              {activeConstituency?.locality?.split(',')[0] || 'Almasguda'}
-            </h2>
-            <p className="text-[11px] text-gray-400 font-medium">Admin</p>
+        {/* Top Circular Logo & Admin Header */}
+        <div className="flex flex-col items-center justify-center pt-4 pb-3 px-4 border-b border-[#202227]/80 text-center relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsMobileMenuOpen(false)}
+            className="lg:hidden absolute top-2 right-2 text-gray-400 hover:text-white p-1"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div className="w-12 h-12 rounded-full bg-[#1C1E24] border-2 border-[#F5C754] flex items-center justify-center text-[#F5C754] shadow-lg shadow-amber-500/10 mb-2">
+            <Landmark className="w-6 h-6" />
           </div>
-
-          {/* Navigation Items (Vertical Stack) */}
-          <nav className="space-y-1.5 my-5">
-            {[
-              { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-              { id: 'live-broadcast', label: 'Live Broadcast', icon: Radio },
-              { id: 'news', label: 'Manage News', icon: Newspaper },
-              { id: 'live-debates', label: 'Manage Videos', icon: Play },
-              { id: 'surveys', label: 'Manage Polls', icon: BarChart3 },
-              { id: 'customer-tasks', label: 'Manage Users', icon: Users },
-              { id: 'constituencies', label: 'View Reports', icon: TrendingUp },
-              { id: 'boss-house', label: 'Boss of House', icon: Eye },
-              { id: 'settings', label: 'Settings', icon: Settings },
-            ].map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(tab.id);
-                    setIsMobileMenuOpen(false);
-                  }}
-                  className={`w-full py-3 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-between cursor-pointer ${
-                    isActive
-                      ? 'bg-[#F9C942] text-black font-extrabold shadow-sm'
-                      : 'text-gray-400 hover:text-white hover:bg-[#1C1E24]'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Icon className={`w-4 h-4 shrink-0 ${
-                      isActive 
-                        ? 'text-black stroke-[2.5]' 
-                        : tab.id === 'live-broadcast' 
-                          ? (activeBroadcast?.isLive ? 'text-red-500 animate-pulse' : 'text-red-400') 
-                          : 'text-gray-400'
-                    }`} />
-                    <span className="truncate">{tab.label}</span>
-                  </div>
-
-                  {tab.id === 'live-broadcast' && (
-                    <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase flex items-center gap-1 ${
-                      activeBroadcast?.isLive 
-                        ? (isActive ? 'bg-black text-red-500' : 'bg-red-600 text-white animate-pulse shadow-sm shadow-red-500/50') 
-                        : (isActive ? 'bg-black/20 text-black' : 'bg-[#252732] text-gray-400')
-                    }`}>
-                      <span className={`w-1.5 h-1.5 rounded-full ${activeBroadcast?.isLive ? 'bg-red-500 animate-ping' : 'bg-gray-400'}`} />
-                      <span>{activeBroadcast?.isLive ? 'LIVE' : 'OFF'}</span>
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+          <h2 className="text-sm font-black text-white tracking-wide">
+            {activeConstituency?.locality?.split(',')[0] || 'Almasguda'}
+          </h2>
+          <p className="text-[11px] text-gray-400 font-medium">Admin Command Center</p>
         </div>
 
+        {/* Navigation Items (Scrollable Vertical Stack) */}
+        <nav className="flex-1 overflow-y-auto phone-scroll px-3 py-3 space-y-1">
+          {[
+            { id: 'overview', label: 'Dashboard', icon: LayoutDashboard },
+            { id: 'constitutional-surveys', label: 'Constitutional Surveys', icon: ClipboardList },
+            { id: 'live-broadcast', label: 'Live Broadcast', icon: Radio },
+            { id: 'stream-recordings', label: 'Stream Recordings', icon: Film },
+            { id: 'news', label: 'Manage News', icon: Newspaper },
+            { id: 'live-debates', label: 'Manage Videos', icon: Play },
+            { id: 'surveys', label: 'Manage Polls', icon: BarChart3 },
+            { id: 'customer-tasks', label: 'Manage Users', icon: Users },
+            { id: 'constituencies', label: 'View Reports', icon: TrendingUp },
+            { id: 'boss-house', label: 'Boss of House', icon: Eye },
+            { id: 'settings', label: 'Settings', icon: Settings },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  setIsMobileMenuOpen(false);
+                }}
+                className={`w-full py-2.5 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center justify-between cursor-pointer ${
+                  isActive
+                    ? 'bg-[#F9C942] text-black font-extrabold shadow-sm'
+                    : 'text-gray-400 hover:text-white hover:bg-[#1C1E24]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Icon className={`w-4 h-4 shrink-0 ${
+                    isActive 
+                      ? 'text-black stroke-[2.5]' 
+                      : tab.id === 'live-broadcast' 
+                        ? (activeBroadcast?.isLive ? 'text-red-500 animate-pulse' : 'text-red-400') 
+                        : tab.id === 'constitutional-surveys'
+                          ? 'text-amber-400'
+                          : 'text-gray-400'
+                  }`} />
+                  <span className="truncate">{tab.label}</span>
+                </div>
+
+                {tab.id === 'live-broadcast' && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-black uppercase flex items-center gap-1 ${
+                    activeBroadcast?.isLive 
+                      ? (isActive ? 'bg-black text-red-500' : 'bg-red-600 text-white animate-pulse shadow-sm shadow-red-500/50') 
+                      : (isActive ? 'bg-black/20 text-black' : 'bg-[#252732] text-gray-400')
+                  }`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${activeBroadcast?.isLive ? 'bg-red-500 animate-ping' : 'bg-gray-400'}`} />
+                    <span>{activeBroadcast?.isLive ? 'LIVE' : 'OFF'}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
         {/* Bottom Logout Button */}
-        <div className="pt-4 border-t border-[#202227]/80">
+        <div className="p-3 border-t border-[#202227]/80 shrink-0">
           <button
             type="button"
             onClick={async () => {
@@ -1728,7 +1754,7 @@ export default function NowNineAdminDashboard({
               if (onSwitchToMobile) onSwitchToMobile();
               else if (onClose) onClose();
             }}
-            className="w-full py-3 px-4 rounded-xl text-gray-400 hover:text-red-400 hover:bg-[#1C1E24] text-xs font-bold transition-all flex items-center gap-3 cursor-pointer"
+            className="w-full py-2.5 px-3.5 rounded-xl text-gray-400 hover:text-red-400 hover:bg-[#1C1E24] text-xs font-bold transition-all flex items-center gap-2.5 cursor-pointer"
             title="Sign out of Admin"
           >
             <LogOut className="w-4 h-4" />
@@ -2640,6 +2666,13 @@ export default function NowNineAdminDashboard({
                     </div>
                   </div>
 
+                  <AdminLanguageSelector
+                    value={newPollLanguage}
+                    onChange={setNewPollLanguage}
+                    label="Poll Question Language"
+                    compact
+                  />
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div>
                       <label className="text-xs font-bold text-gray-300 block mb-1">Poll Question / Title *</label>
@@ -2997,338 +3030,22 @@ export default function NowNineAdminDashboard({
             </div>
           )}
 
-          {/* VIEW 4A: LIVE BROADCAST STUDIO (DEDICATED LIVE CONDUCTING) */}
+          {/* VIEW 4A: LIVE BROADCAST STUDIO, SCHEDULER & ARCHIVES */}
           {activeTab === 'live-broadcast' && (
-            <div className="space-y-6 animate-fadeIn">
-              
-              {/* Header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200 gap-3">
-                <div>
-                  <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-                    <Radio className="w-5 h-5 text-red-600 animate-pulse" />
-                    <span>Live Broadcast Studio (ప్రత్యక్ష ప్రసారం)</span>
-                  </h2>
-                  <p className="text-xs text-gray-600 mt-0.5">
-                    Conduct real-time global live broadcasts appearing instantly on all citizens' mobile devices across AP & Telangana.
-                  </p>
-                </div>
-                
-                <div className="flex items-center gap-2">
-                  {activeBroadcast?.isLive ? (
-                    <span className="px-3 py-1.5 rounded-full bg-red-600/20 text-red-400 border border-red-500/40 text-xs font-black flex items-center gap-2 shadow-lg">
-                      <span className="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
-                      <span>ON AIR LIVE NOW</span>
-                    </span>
-                  ) : (
-                    <span className="px-3 py-1.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs font-bold flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-                      <span>Studio Ready</span>
-                    </span>
-                  )}
-                </div>
-              </div>
+            <AdminBroadcastStudio
+              onSwitchToMobile={onSwitchToMobile || onClose}
+              showToast={showToast}
+            />
+          )}
 
-              {/* MODULE: CONDUCT LIVE (లైవ్ నిర్వహించండి) */}
-              <div className="p-5 rounded-2xl bg-[#0E0E14] border-2 border-[#20202E] space-y-4 shadow-xl">
-                <div className="flex items-center justify-between pb-2 border-b border-[#1E1E28]">
-                  <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-xl bg-red-600/20 text-red-400 flex items-center justify-center font-bold">
-                      🔴
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-extrabold text-white">Conduct Live Broadcast</h3>
-                      <p className="text-[11px] text-gray-400">When you start live, it appears instantly on the citizen website</p>
-                    </div>
-                  </div>
+          {/* VIEW 4A-2: MANAGE STREAM RECORDINGS, SAVED CHATS & ANALYTICS */}
+          {activeTab === 'stream-recordings' && (
+            <AdminStreamRecordings showToast={showToast} />
+          )}
 
-                  {activeBroadcast?.isLive && (
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[10px] font-black uppercase flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping"></span>
-                      <span>Live on Website</span>
-                    </span>
-                  )}
-                </div>
-
-                {!activeBroadcast?.isLive ? (
-                  /* SETUP & START LIVE FORM */
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="text-xs font-bold text-gray-300 block mb-1">
-                          Debate Title / Topic (చర్చా శీర్షిక)
-                        </label>
-                        <input
-                          type="text"
-                          value={customDebateTitle}
-                          onChange={(e) => setCustomDebateTitle(e.target.value)}
-                          placeholder="ఉదా: 2026 ఎన్నికలు : ఎవరికి అవకాశాలు?"
-                          className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-red-500 font-telugu"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="text-xs font-bold text-gray-300 block mb-1 flex items-center justify-between">
-                            <span>Broadcast Reach / Audience</span>
-                            <span className="text-[9.5px] text-emerald-400 font-bold flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                              All Users
-                            </span>
-                          </label>
-                          <div className="w-full bg-[#12121A] border border-emerald-500/40 rounded-xl px-3 py-1.5 text-xs text-emerald-300 flex items-center gap-2 shadow-xs">
-                            <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <div className="min-w-0">
-                              <span className="font-extrabold text-white block truncate text-[11px]">
-                                🌐 Visible to All Users (Global)
-                              </span>
-                              <span className="text-[9px] text-gray-400 block truncate">
-                                Live across all AP & Telangana citizens
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="text-xs font-bold text-gray-300 block mb-1">
-                            Host / Moderator
-                          </label>
-                          <input
-                            type="text"
-                            value={debateHostName}
-                            onChange={(e) => setDebateHostName(e.target.value)}
-                            className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-red-500"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Broadcast Source Mode Switcher */}
-                    <div className="flex items-center gap-2 p-1 rounded-xl bg-[#12121A] border border-[#222232] w-fit">
-                      <button
-                        type="button"
-                        onClick={() => setBroadcastCastType('YOUTUBE')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                          broadcastCastType === 'YOUTUBE'
-                            ? 'bg-red-600 text-white shadow'
-                            : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        📺 YouTube / Stream URL
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBroadcastCastType('IN_APP_LIVE')}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${
-                          broadcastCastType === 'IN_APP_LIVE'
-                            ? 'bg-amber-500 text-black shadow font-black'
-                            : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        🎥 In-App Live Casting (Camera / Screen)
-                      </button>
-                    </div>
-
-                    {broadcastCastType === 'YOUTUBE' ? (
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="text-xs font-bold text-gray-300">
-                            YouTube Live / Video Stream URL (Go Live on Website)
-                          </label>
-                          {isYouTubeStreamUrl(streamVideoUrl) && (
-                            <span className="px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-400/40 text-[10px] font-black">
-                              ▶ YouTube Stream Connected ✓
-                            </span>
-                          )}
-                        </div>
-                        <input
-                          type="url"
-                          value={streamVideoUrl}
-                          onChange={(e) => setStreamVideoUrl(e.target.value)}
-                          placeholder="Paste YouTube Live / Watch / Share URL (e.g. https://www.youtube.com/live/VIDEO_ID or https://youtu.be/...)"
-                          className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-red-500 font-mono"
-                        />
-                        <p className="text-[10px] text-gray-400 mt-1">
-                          Supports YouTube Live (`youtube.com/live/...`), YouTube Watch/Share (`youtube.com/watch?v=...`, `youtu.be/...`), or direct MP4 URL.
-                        </p>
-                        {isYouTubeStreamUrl(streamVideoUrl) && (
-                          <div className="mt-2 flex items-center gap-3 p-2 rounded-xl bg-[#12121A] border border-red-500/30">
-                            <img
-                              src={getYouTubeThumbnailUrl(streamVideoUrl)}
-                              alt="YouTube Preview"
-                              className="w-24 h-14 object-cover rounded-lg border border-white/10 shrink-0"
-                            />
-                            <div className="text-[11px] text-gray-300">
-                              <span className="font-bold text-white block">Ready to embed live on Citizen Website</span>
-                              <span className="text-emerald-400 text-[10px]">Clicking Go Live plays this YouTube stream in `/debate-detail` &amp; Home Live On.</span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="p-3.5 rounded-xl bg-[#12121A] border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div className="text-xs text-gray-300">
-                          <span className="font-black text-amber-300 block">🎥 Live In-App WebRTC Camera / Screen Casting</span>
-                          <span className="text-[11px] text-gray-400">
-                            Streams your webcam or shared screen directly to citizen devices via WebRTC &amp; Socket.IO without needing YouTube.
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Quick Preset Topics */}
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[10px] text-gray-500 font-semibold mr-1">Quick Topics:</span>
-                      {[
-                        '2026 ఎన్నికలు : ఎవరికి అవకాశాలు?',
-                        'పాలమూరు-రంగారెడ్డి ఎత్తిపోతల & నీటి సమస్యలు',
-                        'యువత ఉపాధి & జాబ్ క్యాలెండర్ హామీలు',
-                        'రైతు సంక్షేమం & రుణమాఫీ అమలు'
-                      ].map((topic, tIdx) => (
-                        <button
-                          key={tIdx}
-                          type="button"
-                          onClick={() => setCustomDebateTitle(topic)}
-                          className="px-2.5 py-1 rounded-lg bg-[#151522] hover:bg-[#1E1E30] border border-[#262638] text-gray-300 hover:text-amber-300 text-[10px] font-telugu transition-colors cursor-pointer"
-                        >
-                          {topic}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Start Live Action Button */}
-                    <div className="pt-2 flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handleStartConductLive}
-                        className="px-6 py-3 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 hover:brightness-110 active:scale-95 text-white font-extrabold text-sm shadow-xl shadow-red-600/30 flex items-center gap-2 cursor-pointer transition-all border border-red-400/40"
-                      >
-                        <Radio className="w-5 h-5 text-white animate-pulse" />
-                        <span>🔴 Start Live Broadcast (Go Live)</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLiveStreamModalMode('conduct');
-                          setIsLiveStreamModalOpen(true);
-                        }}
-                        className="px-4 py-3 rounded-xl bg-[#1A1A26] hover:bg-[#222234] border border-[#303046] text-gray-300 hover:text-white text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Video className="w-4 h-4 text-amber-400" />
-                        <span>Launch Full WebRTC Camera Studio</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  /* ACTIVE LIVE BROADCASTING CARD */
-                  <div className="p-4 rounded-xl bg-gradient-to-br from-red-950/40 via-[#180E12] to-[#101018] border border-red-500/50 space-y-4">
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-red-500/20">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="px-2.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-black uppercase flex items-center gap-1 shadow-md">
-                            <span className="w-2 h-2 rounded-full bg-white animate-ping"></span>
-                            <span>ON AIR</span>
-                          </span>
-                          <span className="text-xs font-mono text-emerald-400 bg-black/60 px-2 py-0.5 rounded border border-emerald-500/30">
-                            ⏱ {formatDuration(liveDuration)}
-                          </span>
-                          <span className="text-xs font-bold text-amber-300 bg-black/60 px-2.5 py-0.5 rounded border border-amber-500/30">
-                            👥 14,280 Citizens Watching Now
-                          </span>
-                        </div>
-                        <h4 className="text-base font-black text-white font-telugu mt-1.5">
-                          {activeBroadcast.title}
-                        </h4>
-                        <p className="text-xs text-gray-300">
-                          Host: <strong className="text-white">{activeBroadcast.host}</strong> • Constituency: <strong className="text-amber-300">{activeBroadcast.constituency}</strong>
-                        </p>
-                      </div>
-
-                      {/* End Broadcast Action */}
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleEndConductLive}
-                          className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs shadow-xl active:scale-95 transition-all cursor-pointer flex items-center gap-2"
-                        >
-                          <Square className="w-4 h-4 fill-white" />
-                          <span>⏹️ End Broadcast & Save Recording</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Live Stream Monitor Preview */}
-                    <div className="rounded-xl overflow-hidden border border-red-500/30 bg-black aspect-video max-h-72 w-full">
-                      {isYouTubeStreamUrl(activeBroadcast.videoUrl) ? (
-                        <iframe
-                          src={getYouTubeEmbedUrl(activeBroadcast.videoUrl, { autoplay: true, muted: true })}
-                          title={activeBroadcast.title}
-                          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-                          allowFullScreen
-                          className="w-full h-full border-0"
-                        />
-                      ) : (
-                        <video
-                          src={activeBroadcast.videoUrl || 'https://assets.mixkit.co/videos/preview/mixkit-news-anchor-talking-on-a-studio-set-41315-large.mp4'}
-                          poster={activeBroadcast.thumbnail || '/assets/news_debate_studio.jpg'}
-                          controls
-                          autoPlay
-                          muted
-                          className="w-full h-full object-cover"
-                        />
-                      )}
-                    </div>
-
-                    {/* Live Stream Monitor Controls */}
-                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsMicMuted(!isMicMuted);
-                            showToast(isMicMuted ? '🎙️ Host Mic Unmuted' : '🔇 Host Mic Muted');
-                          }}
-                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                            isMicMuted ? 'bg-red-500/20 text-red-300 border-red-500/40' : 'bg-[#181824] text-emerald-400 border-emerald-500/40'
-                          }`}
-                        >
-                          {isMicMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                          <span>{isMicMuted ? 'Mic Muted' : 'Mic Active'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsCameraOff(!isCameraOff);
-                            showToast(isCameraOff ? '📷 Camera On' : '📷 Camera Off');
-                          }}
-                          className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                            isCameraOff ? 'bg-red-500/20 text-red-300 border-red-500/40' : 'bg-[#181824] text-emerald-400 border-emerald-500/40'
-                          }`}
-                        >
-                          {isCameraOff ? <VideoOff className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
-                          <span>{isCameraOff ? 'Camera Off' : 'Camera On'}</span>
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs text-emerald-400 font-medium flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Visible to all citizens on website & mobile</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={onSwitchToMobile || onClose}
-                          className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 text-xs font-bold cursor-pointer transition-all"
-                        >
-                          View Citizen Website 📱
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+          {/* VIEW 4A-3: CONSTITUTIONAL & CONSTITUENCY SURVEYS MANAGER */}
+          {activeTab === 'constitutional-surveys' && (
+            <AdminConstitutionalSurveys showToast={showToast} />
           )}
 
           {/* VIEW 4B: MANAGE VIDEOS & RECORDED SESSIONS (NO LIVE CONDUCTING) */}
@@ -3363,6 +3080,12 @@ export default function NowNineAdminDashboard({
                   </h3>
                   {isUploadingAsset && <span className="text-[11px] text-amber-300 animate-pulse font-bold">Uploading to S3...</span>}
                 </div>
+                <AdminLanguageSelector
+                  value={newAdminVidLanguage}
+                  onChange={setNewAdminVidLanguage}
+                  label="Video Title & Caption Language"
+                  compact
+                />
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
                   <input
                     type="text"
@@ -3716,6 +3439,13 @@ export default function NowNineAdminDashboard({
                     Syncs Live to Citizen App
                   </span>
                 </div>
+
+                <AdminLanguageSelector
+                  value={newNewsLanguage}
+                  onChange={setNewNewsLanguage}
+                  label="News Headline & Story Language"
+                  compact
+                />
                 
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
@@ -3809,9 +3539,12 @@ export default function NowNineAdminDashboard({
                   {newsFeed.map(item => (
                     <div key={item.id} className="p-3 rounded-xl bg-[#12121A] border border-[#1E1E28] flex items-center justify-between text-xs hover:border-amber-500/30 transition-colors">
                       <div className="pr-3">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold border border-amber-400/30 shrink-0">
                             {item.category || item.tag}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[8.5px] font-bold border border-purple-400/30 shrink-0">
+                            {item.language === 'te' ? '🇮🇳 తెలుగు' : '🇬🇧 EN'}
                           </span>
                           <span className="font-telugu font-bold text-white text-xs">{item.title}</span>
                         </div>
@@ -3825,6 +3558,7 @@ export default function NowNineAdminDashboard({
                             setEditingNewsItem({
                               id: item.id,
                               title: item.title || '',
+                              language: item.language === 'te' ? 'te' : 'en',
                               category: item.category || 'Telangana',
                               summary: item.summary || '',
                               content: item.content || item.summary || '',
@@ -4045,6 +3779,12 @@ export default function NowNineAdminDashboard({
                   <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
                     <span>🏆 Create House Task &amp; Performance Challenge</span>
                   </h3>
+                  <AdminLanguageSelector
+                    value={newBossTaskLanguage}
+                    onChange={setNewBossTaskLanguage}
+                    label="Task Language"
+                    compact
+                  />
                   <input
                     type="text"
                     value={newBossTaskTitle}
@@ -4154,6 +3894,12 @@ export default function NowNineAdminDashboard({
                   <h3 className="font-extrabold text-sm text-white flex items-center gap-2">
                     <span>🎬 Stream House Videos &amp; Episode Highlights</span>
                   </h3>
+                  <AdminLanguageSelector
+                    value={newBossVidLanguage}
+                    onChange={setNewBossVidLanguage}
+                    label="Video Language"
+                    compact
+                  />
                   <input
                     type="text"
                     value={newBossVidTitle}
@@ -4499,9 +4245,16 @@ export default function NowNineAdminDashboard({
             </div>
 
             <form onSubmit={handleQuickNewsSubmit} className="space-y-4">
+              <AdminLanguageSelector
+                value={quickNewsLanguage}
+                onChange={setQuickNewsLanguage}
+                label="News Language"
+                variant="light"
+                compact
+              />
               <div>
                 <label className="text-xs font-bold text-gray-700 block mb-1">
-                  News Headline (Telugu or English) *
+                  News Headline ({quickNewsLanguage === 'te' ? 'తెలుగు' : 'English'}) *
                 </label>
                 <textarea
                   rows={3}
@@ -4610,6 +4363,13 @@ export default function NowNineAdminDashboard({
             </div>
 
             <form onSubmit={handleAddNewQuestion} className="space-y-4">
+              <AdminLanguageSelector
+                value={newQuestionLanguage}
+                onChange={setNewQuestionLanguage}
+                label="Question Language"
+                variant="light"
+                compact
+              />
               <div className="space-y-1">
                 <label className="text-xs font-bold text-gray-700">Category / Header Label</label>
                 <input
@@ -4875,6 +4635,13 @@ export default function NowNineAdminDashboard({
               </button>
             </div>
             <form onSubmit={handleSaveEditedNews} className="space-y-3">
+              <AdminLanguageSelector
+                value={editingNewsItem.language || 'en'}
+                onChange={(lang) => setEditingNewsItem((prev) => ({ ...prev, language: lang }))}
+                label="News Language"
+                variant="light"
+                compact
+              />
               <div>
                 <label className="text-xs font-bold text-gray-700 block mb-1">Headline *</label>
                 <input

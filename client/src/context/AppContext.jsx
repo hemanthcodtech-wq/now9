@@ -21,6 +21,23 @@ export function AppProvider({ children }) {
   useSocketSync({ isAdmin: auth.isAdmin });
   const [selectedSurveyParty, setSelectedSurveyParty] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [userLanguage, setUserLanguage] = useState(() => {
+    try {
+      const saved = localStorage.getItem('now9_user_language_v1');
+      return saved === 'en' || saved === 'te' || saved === 'all' ? saved : 'all';
+    } catch {
+      return 'all';
+    }
+  });
+
+  const updateUserLanguage = (nextLang) => {
+    const clean = nextLang === 'en' || nextLang === 'te' ? nextLang : 'all';
+    setUserLanguage(clean);
+    try {
+      localStorage.setItem('now9_user_language_v1', clean);
+      window.dispatchEvent(new CustomEvent('now9_language_changed', { detail: { language: clean } }));
+    } catch {}
+  };
 
   // Warm core citizen API caches in parallel on app boot for fast screen transitions
   useEffect(() => {
@@ -36,7 +53,9 @@ export function AppProvider({ children }) {
     selectedSurveyParty,
     setSelectedSurveyParty,
     isFullscreen,
-    setIsFullscreen
+    setIsFullscreen,
+    userLanguage,
+    setUserLanguage: updateUserLanguage
   };
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

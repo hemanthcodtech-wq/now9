@@ -14,6 +14,7 @@ const pollOptionSchema = z.object({
 export const createPollSchema = {
   body: z.object({
     title: z.string().trim().min(3).max(200),
+    language: z.enum(['en', 'te']).default('en'),
     slug: z.string().trim().optional(),
     description: z.string().trim().optional(),
     coverImage: z.string().optional(),

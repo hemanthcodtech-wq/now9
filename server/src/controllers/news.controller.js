@@ -14,6 +14,7 @@ export const createNewsSchema = {
     title: z.string().trim().min(3).max(300),
     summary: z.string().trim().max(2000).optional(),
     content: z.string().trim().max(10000).optional(),
+    language: z.enum(['en', 'te']).optional(),
     tag: z.string().trim().max(50).optional(),
     category: z.string().trim().max(80).default('Telangana'),
     district: z.string().trim().max(80).optional(),
@@ -30,6 +31,7 @@ export const updateNewsSchema = {
     title: z.string().trim().min(3).max(300).optional(),
     summary: z.string().trim().max(2000).optional(),
     content: z.string().trim().max(10000).optional(),
+    language: z.enum(['en', 'te']).optional(),
     tag: z.string().trim().max(50).optional(),
     category: z.string().trim().max(80).optional(),
     district: z.string().trim().max(80).optional(),
@@ -58,6 +60,7 @@ export const listNews = asyncHandler(async (req, res) => {
   }
   if (req.query.state) filter.state = req.query.state;
   if (req.query.isBreaking === 'true') filter.isBreaking = true;
+  if (req.query.language && ['en', 'te'].includes(req.query.language)) filter.language = req.query.language;
   const searchRegex = buildSafeRegex(req.query.search);
   if (searchRegex) {
     filter.$or = [{ title: searchRegex }, { summary: searchRegex }, { category: searchRegex }];

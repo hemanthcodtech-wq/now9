@@ -5,6 +5,7 @@ const bossTaskSchema = new mongoose.Schema(
     taskCode: { type: String, required: true, unique: true, index: true },
     title: { type: String, required: true, trim: true, maxlength: 200 },
     teluguTitle: { type: String, trim: true, default: '' },
+    language: { type: String, enum: ['en', 'te'], default: 'en', index: true },
     description: { type: String, trim: true, default: '', maxlength: 2000 },
     taskType: {
       type: String,

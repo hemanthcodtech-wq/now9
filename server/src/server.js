@@ -7,6 +7,7 @@ import { logger } from './config/logger.js';
 import { createApp } from './app.js';
 import { initSockets } from './sockets/index.js';
 import { ensureBootstrapData } from './services/bootstrap.service.js';
+import { activateDueScheduledBroadcasts } from './controllers/broadcast.controller.js';
 
 let server;
 
@@ -28,6 +29,11 @@ async function startServer() {
         apiVersion: env.API_VERSION
       });
     });
+
+    // Auto-start scheduled live broadcasts on time without manual intervention
+    setInterval(() => {
+      activateDueScheduledBroadcasts().catch(() => {});
+    }, 15000).unref();
   } catch (err) {
     logger.error('Failed to start server', { error: err.message });
     process.exit(1);

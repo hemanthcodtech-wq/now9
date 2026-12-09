@@ -38,22 +38,27 @@ export function isYouTubeStreamUrl(url = '') {
   return Boolean(extractYouTubeVideoId(url));
 }
 
-export function getYouTubeEmbedUrl(url = '', { autoplay = true, muted = true, controls = true } = {}) {
+export function getYouTubeEmbedUrl(
+  url = '',
+  { autoplay = true, muted = true, controls = true, noCookie = true } = {}
+) {
   const videoId = extractYouTubeVideoId(url);
   if (!videoId) return '';
+  const domain = noCookie ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
   const params = new URLSearchParams({
     autoplay: autoplay ? '1' : '0',
     mute: muted ? '1' : '0',
     controls: controls ? '1' : '0',
     rel: '0',
     modestbranding: '1',
+    iv_load_policy: '3',
     playsinline: '1'
   });
   if (videoId.startsWith('live_stream:')) {
     params.set('channel', videoId.replace('live_stream:', ''));
-    return `https://www.youtube.com/embed/live_stream?${params.toString()}`;
+    return `${domain}/embed/live_stream?${params.toString()}`;
   }
-  return `https://www.youtube.com/embed/${videoId}?${params.toString()}`;
+  return `${domain}/embed/${videoId}?${params.toString()}`;
 }
 
 export function getYouTubeThumbnailUrl(url = '') {

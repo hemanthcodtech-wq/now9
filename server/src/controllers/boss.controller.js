@@ -42,6 +42,7 @@ export const createTaskSchema = {
   body: z.object({
     title: z.string().trim().min(2).max(200),
     teluguTitle: z.string().trim().max(200).optional(),
+    language: z.enum(['en', 'te']).optional(),
     description: z.string().trim().max(2000).optional(),
     taskType: z.enum(['CAPTAINCY', 'LUXURY_BUDGET', 'NOMINATION', 'IMMUNITY', 'FINALE', 'DAILY']).default('CAPTAINCY'),
     weekNumber: z.coerce.number().int().min(1).default(1),
@@ -63,6 +64,7 @@ export const createBossVideoSchema = {
   body: z.object({
     title: z.string().trim().min(2).max(250),
     description: z.string().trim().max(1500).optional(),
+    language: z.enum(['en', 'te']).optional(),
     videoType: z.enum(['LIVE_STREAM', 'EPISODE', 'TASK_CLIP', 'ELIMINATION', 'PROMO']).default('EPISODE'),
     videoUrl: z.string().trim().min(1),
     thumbnailUrl: z.string().trim().optional(),

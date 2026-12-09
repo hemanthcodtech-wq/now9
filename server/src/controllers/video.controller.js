@@ -17,6 +17,7 @@ export const createVideoSchema = {
   body: z.object({
     title: z.string().trim().min(2).max(250),
     caption: z.string().trim().max(1500).optional(),
+    language: z.enum(['en', 'te']).optional(),
     authorName: z.string().trim().max(100).optional(),
     authorHandle: z.string().trim().max(100).optional(),
     role: z.string().trim().max(60).optional(),
@@ -57,6 +58,7 @@ export const listVideos = asyncHandler(async (req, res) => {
 
   if (req.query.category && req.query.category !== 'All') filter.category = req.query.category;
   if (req.query.district) filter.district = req.query.district;
+  if (req.query.language && ['en', 'te'].includes(req.query.language)) filter.language = req.query.language;
   const searchRegex = buildSafeRegex(req.query.search);
   if (searchRegex) {
     filter.$or = [{ title: searchRegex }, { caption: searchRegex }, { district: searchRegex }];

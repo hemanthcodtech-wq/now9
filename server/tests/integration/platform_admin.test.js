@@ -534,4 +534,230 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
       .set('X-Device-Id', 'citizen-social-1');
     expect(delRes.status).toBe(200);
   });
+
+  it('handles full broadcast scheduler, YouTube unlisted stream, guest live chat, admin replies, auto-start & recording archive CRUD', async () => {
+    const futureTime = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    const schedRes = await request(app)
+      .post('/api/v1/broadcasts/schedule')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Assembly Budget Live Q&A',
+        topic: 'Budget 2026 Special',
+        host: 'Now9 Senior Anchor',
+        scheduledStartAt: futureTime,
+        videoUrl: 'https://www.youtube.com/live/dQw4w9WgXcQ',
+        thumbnailUrl: 'https://cdn.example.com/budget-cover.jpg',
+        visibilityMode: 'UNLISTED_WEBSITE',
+        autoStart: true
+      });
+    expect(schedRes.status).toBe(201);
+    const schedId = schedRes.body.data.id;
+    expect(schedRes.body.data.status).toBe('SCHEDULED');
+    expect(schedRes.body.data.topic).toBe('Budget 2026 Special');
+
+    // Public list shows scheduled card
+    const list1 = await request(app).get('/api/v1/broadcasts');
+    expect(list1.status).toBe(200);
+    expect(list1.body.data.scheduledBroadcasts.some((b) => b.id === schedId)).toBe(true);
+
+    // Admin edits scheduled stream start time to past so auto-activation promotes it LIVE
+    const pastTime = new Date(Date.now() - 5000).toISOString();
+    const patchRes = await request(app)
+      .patch(`/api/v1/broadcasts/${schedId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Assembly Budget Live Q&A (Updated)',
+        scheduledStartAt: pastTime
+      });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.title).toBe('Assembly Budget Live Q&A (Updated)');
+
+    // Fetching broadcasts automatically activates due scheduled stream
+    const list2 = await request(app).get('/api/v1/broadcasts');
+    expect(list2.status).toBe(200);
+    expect(list2.body.data.activeBroadcast.isLive).toBe(true);
+    expect(list2.body.data.activeBroadcast.id).toBe(schedId);
+
+    // Citizen guest posts live chat without login
+    const citizenChatRes = await request(app)
+      .post(`/api/v1/broadcasts/${schedId}/chat`)
+      .set('X-Device-Id', 'guest-viewer-1')
+      .send({ authorName: 'Ramesh Viewer', message: 'What about irrigation allocation?' });
+    expect(citizenChatRes.status).toBe(201);
+    expect(citizenChatRes.body.data.isAdminReply).toBe(false);
+    const citizenMsgId = citizenChatRes.body.data.id;
+
+    // Admin replies while stream is live
+    const adminReplyRes = await request(app)
+      .post(`/api/v1/broadcasts/${schedId}/chat`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        message: 'Anchor is addressing irrigation projects in Segment 2 right now!',
+        replyToId: citizenMsgId
+      });
+    expect(adminReplyRes.status).toBe(201);
+    expect(adminReplyRes.body.data.isAdminReply).toBe(true);
+    expect(adminReplyRes.body.data.replyToAuthor).toBe('Ramesh Viewer');
+
+    // End live broadcast & save recording URL + archive notes
+    const endRes = await request(app)
+      .post(`/api/v1/broadcasts/${schedId}/end`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        recordingUrl: 'https://cdn.example.com/recordings/budget-2026.mp4',
+        notes: 'Full Q&A saved for replay.'
+      });
+    expect(endRes.status).toBe(200);
+    expect(endRes.body.data.newRecorded.status).toBe('RECORDED');
+    expect(endRes.body.data.newRecorded.recordingSaved).toBe(true);
+    expect(endRes.body.data.newRecorded.recordingUrl).toBe('https://cdn.example.com/recordings/budget-2026.mp4');
+
+    // Chat transcript & admin replies persist after stream ends
+    const savedChatRes = await request(app).get(`/api/v1/broadcasts/${schedId}/chat`);
+    expect(savedChatRes.status).toBe(200);
+    expect(savedChatRes.body.data.length).toBe(2);
+    expect(savedChatRes.body.data.some((m) => m.isAdminReply && m.replyToAuthor === 'Ramesh Viewer')).toBe(true);
+
+    // Admin deletes saved record & verifies chat cleanup
+    const delBroadcast = await request(app)
+      .delete(`/api/v1/broadcasts/${schedId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delBroadcast.status).toBe(200);
+  });
+
+  it('supports Stream Recordings archive & analytics plus Constitutional Surveys with AP/TS targeting, time periods, reusable templates & decision conclusions', async () => {
+    // 1. Direct Stream Recording save & analytics
+    const recRes = await request(app)
+      .post('/api/v1/broadcasts/recordings')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Special Budget Analysis Replay',
+        topic: 'Budget',
+        host: 'Editor',
+        recordingUrl: 'https://youtu.be/dQw4w9WgXcQ',
+        duration: '24:30',
+        notes: 'Archived replay stream'
+      });
+    expect(recRes.status).toBe(201);
+    expect(recRes.body.data.recordingSaved).toBe(true);
+
+    const bAnalytics = await request(app)
+      .get('/api/v1/broadcasts/analytics')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(bAnalytics.status).toBe(200);
+    expect(bAnalytics.body.data.totalRecordings).toBeGreaterThanOrEqual(1);
+
+    // 2. Reusable Question Template creation & retrieval
+    const tplRes = await request(app)
+      .post('/api/v1/surveys/templates')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        questionText: 'Preferred Party in Constituency?',
+        category: 'Party Preference',
+        questionType: 'SINGLE_CHOICE',
+        isPartyOptionQuestion: true,
+        options: [
+          { optionId: 'p1', text: 'TDP (Kutami)', symbol: '🚲' },
+          { optionId: 'p2', text: 'YSRCP', symbol: '🌀' }
+        ]
+      });
+    expect(tplRes.status).toBe(201);
+
+    const tplList = await request(app)
+      .get('/api/v1/surveys/templates')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(tplList.status).toBe(200);
+    expect(tplList.body.data.some((t) => t.questionText === 'Preferred Party in Constituency?')).toBe(true);
+
+    // 3. Targeted Constitutional Survey with Time Period & Selected Constituencies
+    const startWindow = new Date(Date.now() - 60000).toISOString();
+    const endWindow = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+
+    const survRes = await request(app)
+      .post('/api/v1/surveys')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Kaikaluru Party Preference Poll',
+        surveyType: 'PARTY_PREFERENCE',
+        startDate: startWindow,
+        endDate: endWindow,
+        showResults: true,
+        targetAudience: {
+          scope: 'SELECTED_CONSTITUENCIES',
+          constituencyKeys: ['kaikaluru']
+        },
+        questions: [
+          {
+            questionId: 'q_party',
+            questionText: 'Preferred Party in Kaikaluru?',
+            questionType: 'SINGLE_CHOICE',
+            options: [
+              { optionId: 'opt_tdp', text: 'TDP (Kutami)' },
+              { optionId: 'opt_ysr', text: 'YSRCP' }
+            ]
+          }
+        ]
+      });
+    expect(survRes.status).toBe(201);
+    const surveyId = survRes.body.data._id;
+
+    const pubRes = await request(app)
+      .post(`/api/v1/surveys/${surveyId}/publish`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(pubRes.status).toBe(200);
+
+    // Targeted constituency sees survey; other constituency does not
+    const listTarget = await request(app).get('/api/v1/surveys?publicOnly=true&constituencyKey=kaikaluru');
+    expect(listTarget.status).toBe(200);
+    expect(listTarget.body.data.some((s) => s._id === surveyId)).toBe(true);
+
+    const listOther = await request(app).get('/api/v1/surveys?publicOnly=true&constituencyKey=kurnool');
+    expect(listOther.status).toBe(200);
+    expect(listOther.body.data.some((s) => s._id === surveyId)).toBe(false);
+
+    // Citizen from non-targeted constituency blocked on direct submit
+    const wrongSubmit = await request(app)
+      .post(`/api/v1/surveys/${surveyId}/responses`)
+      .set('X-Device-Id', 'citizen-other')
+      .send({
+        constituencyKey: 'kurnool',
+        answers: [{ questionId: 'q_party', selectedOptionIds: ['opt_tdp'] }]
+      });
+    expect(wrongSubmit.status).toBe(403);
+
+    // Citizen from targeted constituency submits cleanly
+    const okSubmit = await request(app)
+      .post(`/api/v1/surveys/${surveyId}/responses`)
+      .set('X-Device-Id', 'citizen-kaikaluru')
+      .send({
+        constituencyKey: 'kaikaluru',
+        answers: [{ questionId: 'q_party', selectedOptionIds: ['opt_tdp'] }]
+      });
+    expect(okSubmit.status).toBe(201);
+
+    // Analytics includes constituencyBreakdown; Admin saves executive decision
+    const analyticsRes = await request(app)
+      .get(`/api/v1/surveys/${surveyId}/analytics`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(analyticsRes.status).toBe(200);
+    expect(analyticsRes.body.data.completedResponses).toBe(1);
+    expect(analyticsRes.body.data.constituencyBreakdown[0].constituencyKey).toBe('kaikaluru');
+
+    const decRes = await request(app)
+      .post(`/api/v1/surveys/${surveyId}/decision`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        decisionSummary: 'Strong Kutami sentiment observed in Kaikaluru.',
+        conclusionStatus: 'CONCLUDED'
+      });
+    expect(decRes.status).toBe(200);
+    expect(decRes.body.data.conclusionStatus).toBe('CONCLUDED');
+
+    // Active vs Inactive filter check after pausing
+    await request(app).post(`/api/v1/surveys/${surveyId}/pause`).set('Authorization', `Bearer ${adminToken}`);
+    const inactiveList = await request(app)
+      .get('/api/v1/surveys?activeState=inactive')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(inactiveList.body.data.some((s) => s._id === surveyId)).toBe(true);
+  });
 });

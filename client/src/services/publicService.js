@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, invalidateApiGetCache } from './api';
 
 export const publicService = {
   getHome: () => api.get('/public/home'),
@@ -16,9 +16,45 @@ export const publicService = {
   deleteNews: (id) => api.del(`/news/${id}`),
 
   listBroadcasts: () => api.get('/broadcasts'),
-  startBroadcast: (payload) => api.post('/broadcasts/start', payload),
-  stopBroadcast: () => api.post('/broadcasts/stop', {}),
-  deleteBroadcast: (id) => api.del(`/broadcasts/${id}`),
+  getBroadcastAnalytics: () => api.get('/broadcasts/analytics', { noCache: true }),
+  saveBroadcastRecording: async (payload) => {
+    const res = await api.post('/broadcasts/recordings', payload);
+    invalidateApiGetCache('/broadcasts');
+    return res;
+  },
+  scheduleBroadcast: async (payload) => {
+    const res = await api.post('/broadcasts/schedule', payload);
+    invalidateApiGetCache('/broadcasts');
+    return res;
+  },
+  startBroadcast: async (payload) => {
+    const res = await api.post('/broadcasts/start', payload);
+    invalidateApiGetCache('/broadcasts');
+    return res;
+  },
+  updateBroadcast: async (id, payload) => {
+    const res = await api.patch(`/broadcasts/${id}`, payload);
+    invalidateApiGetCache('/broadcasts');
+    return res;
+  },
+  stopBroadcast: async (payload = {}) => {
+    const res = await api.post('/broadcasts/stop', payload);
+    invalidateApiGetCache('/broadcasts');
+    return res;
+  },
+  endBroadcastById: async (id, payload = {}) => {
+    const res = await api.post(`/broadcasts/${id}/end`, payload);
+    invalidateApiGetCache('/broadcasts');
+    return res;
+  },
+  deleteBroadcast: async (id) => {
+    const res = await api.del(`/broadcasts/${id}`);
+    invalidateApiGetCache('/broadcasts');
+    return res;
+  },
+  listBroadcastChat: (id) => api.get(`/broadcasts/${id}/chat`, { noCache: true }),
+  postBroadcastChat: (id, payload) => api.post(`/broadcasts/${id}/chat`, payload),
+  deleteBroadcastChat: (id, messageId) => api.del(`/broadcasts/${id}/chat/${messageId}`),
 
   listVideos: (params = {}) => {
     const qs = new URLSearchParams(params).toString();

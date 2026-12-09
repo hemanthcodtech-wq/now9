@@ -7,9 +7,11 @@ import { ROLES } from '../constants/roles.js';
 import {
   addQuestionSchema,
   createSurveySchema,
+  questionTemplateSchema,
   reorderQuestionsSchema,
   saveSurveyResponseSchema,
   scheduleSurveySchema,
+  surveyDecisionSchema,
   updateQuestionSchema,
   updateSurveySchema
 } from '../validators/survey.validator.js';
@@ -18,6 +20,10 @@ const router = Router();
 const creatorRoles = [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.SURVEY_CREATOR];
 
 // Static routes before dynamic :id
+router.get('/templates', authenticate, authorizeRoles(...creatorRoles), surveyController.listQuestionTemplates);
+router.post('/templates', authenticate, authorizeRoles(...creatorRoles), validateRequest(questionTemplateSchema), surveyController.createQuestionTemplate);
+router.delete('/templates/:templateId', authenticate, authorizeRoles(...creatorRoles), surveyController.deleteQuestionTemplate);
+
 router.get('/featured', surveyController.listFeaturedSurveys);
 router.get('/trending', surveyController.listTrendingSurveys);
 router.get('/upcoming', surveyController.listUpcomingSurveys);
@@ -51,6 +57,7 @@ router.patch('/:id/responses/:responseId', optionalAuthenticate, voteRateLimiter
 router.post('/:id/responses/:responseId/submit', optionalAuthenticate, voteRateLimiter, surveyController.finalizeSurveyResponse);
 
 // Results, Analytics & Export
+router.post('/:id/decision', authenticate, authorizeRoles(...creatorRoles), validateRequest(surveyDecisionSchema), surveyController.saveSurveyDecision);
 router.get('/:id/results', optionalAuthenticate, surveyController.getSurveyResults);
 router.get('/:id/analytics', authenticate, authorizeRoles(...creatorRoles), surveyController.getSurveyAnalytics);
 router.get('/:id/responses', authenticate, authorizeRoles(...creatorRoles), surveyController.listSurveyResponses);

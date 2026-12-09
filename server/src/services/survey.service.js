@@ -101,8 +101,13 @@ export async function createSurvey(payload, user, req) {
   const existing = await Survey.findOne({ slug: baseSlug });
   const slug = existing ? `${baseSlug}-${uuidv4().slice(0, 6)}` : baseSlug;
 
+  const startDateVal = payload.startDate ? new Date(payload.startDate) : null;
+  const endDateVal = payload.endDate ? new Date(payload.endDate) : null;
+
   const survey = await Survey.create({
     ...payload,
+    startDate: startDateVal && !Number.isNaN(startDateVal.getTime()) ? startDateVal : null,
+    endDate: endDateVal && !Number.isNaN(endDateVal.getTime()) ? endDateVal : null,
     slug,
     createdBy: user._id,
     questions: normalizeQuestions(payload.questions || []),
@@ -138,6 +143,12 @@ export async function updateSurvey(surveyId, payload, user, req) {
   delete updates.createdBy;
   delete updates.currentVersion;
 
+  if (updates.startDate !== undefined) {
+    updates.startDate = updates.startDate ? new Date(updates.startDate) : null;
+  }
+  if (updates.endDate !== undefined) {
+    updates.endDate = updates.endDate ? new Date(updates.endDate) : null;
+  }
   if (updates.slug) updates.slug = slugify(updates.slug);
   if (updates.questions) {
     updates.questions = normalizeQuestions(updates.questions);
@@ -311,6 +322,15 @@ export async function startOrSubmitSurveyResponse({ surveyId, body, req, submitF
   if (!isSurveyCurrentlyOpen(survey)) {
     throw new BadRequestError('This survey is not currently accepting responses', [], 'SURVEY_CLOSED');
   }
+  if (
+    survey.targetAudience?.scope === 'SELECTED_CONSTITUENCIES' &&
+    Array.isArray(survey.targetAudience.constituencyKeys) &&
+    survey.targetAudience.constituencyKeys.length > 0 &&
+    body.constituencyKey &&
+    !survey.targetAudience.constituencyKeys.includes(String(body.constituencyKey).toLowerCase())
+  ) {
+    throw new ForbiddenError('This survey is restricted to selected constituencies only', 'CONSTITUENCY_NOT_TARGETED');
+  }
   if (!survey.allowAnonymous && !req.user) {
     throw new ForbiddenError('Authentication is required to participate in this survey');
   }
@@ -422,7 +442,7 @@ export async function getSurveyAnalytics(surveyId, user) {
     }
   }
 
-  const [statusStats, optionStats, timeline] = await Promise.all([
+  const [statusStats, optionStats, timeline, constituencyStats, partyStats] = await Promise.all([
     SurveyResponse.aggregate([
       { $match: { surveyId: new mongoose.Types.ObjectId(surveyId) } },
       {
@@ -455,6 +475,17 @@ export async function getSurveyAnalytics(surveyId, user) {
         }
       },
       { $sort: { _id: 1 } }
+    ]),
+    SurveyResponse.aggregate([
+      { $match: { surveyId: new mongoose.Types.ObjectId(surveyId), responseStatus: 'SUBMITTED' } },
+      { $group: { _id: '$constituencyKey', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+      { $limit: 30 }
+    ]),
+    SurveyResponse.aggregate([
+      { $match: { surveyId: new mongoose.Types.ObjectId(surveyId), responseStatus: 'SUBMITTED' } },
+      { $group: { _id: '$selectedParty.name', count: { $sum: 1 } } },
+      { $sort: { count: -1 } }
     ])
   ]);
 
@@ -500,13 +531,34 @@ export async function getSurveyAnalytics(surveyId, user) {
   return {
     surveyId: survey._id,
     title: survey.title,
+    surveyType: survey.surveyType,
     status: survey.status,
+    startDate: survey.startDate,
+    endDate: survey.endDate,
+    targetAudience: survey.targetAudience || {},
+    decisionSummary: survey.decisionSummary || '',
+    conclusionStatus: survey.conclusionStatus || 'PENDING',
+    concludedAt: survey.concludedAt || null,
     totalResponses,
     completedResponses: completed,
     incompleteResponses: incomplete,
     completionRate: totalResponses > 0 ? Math.round((completed / totalResponses) * 1000) / 10 : 0,
     averageCompletionDurationSeconds: avgDuration,
     questionAnalytics,
+    constituencyBreakdown: constituencyStats
+      .filter((c) => c._id)
+      .map((c) => ({
+        constituencyKey: c._id,
+        count: c.count,
+        percent: completed > 0 ? Math.round((c.count / completed) * 1000) / 10 : 0
+      })),
+    partyBreakdown: partyStats
+      .filter((p) => p._id)
+      .map((p) => ({
+        partyName: p._id,
+        count: p.count,
+        percent: completed > 0 ? Math.round((p.count / completed) * 1000) / 10 : 0
+      })),
     dailyTrend: timeline.map((t) => ({ date: t._id, count: t.count }))
   };
 }

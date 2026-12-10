@@ -38,15 +38,15 @@ export default function MobileShellLayout() {
         </div>
       )}
 
-      {/* Main Routed Phone Screen */}
-      <main className="flex-1 min-h-0 w-full h-full flex flex-col items-center justify-center p-0 sm:p-4 z-10 overflow-hidden">
+      {/* Main Routed Workspace */}
+      <main className="flex-1 min-h-0 w-full h-full flex flex-col items-center justify-center p-0 sm:p-3 lg:p-4 z-10 overflow-hidden">
         <PhoneFrame>
           <Outlet />
         </PhoneFrame>
       </main>
 
       {/* Footer (Desktop Only) */}
-      <footer className="hidden sm:block py-2 border-t border-[#1C1C24] text-center text-[11px] text-gray-500 bg-[#0A0A0D]">
+      <footer className="hidden sm:block py-2 border-t border-white/10 text-center text-[11px] text-gray-500 bg-[#0A0A0D]">
         <p>Now Nine • Political + Community Video App • Your Vote | Your Voice Live</p>
       </footer>
     </div>

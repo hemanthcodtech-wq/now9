@@ -83,6 +83,63 @@ export const publicService = {
   eliminateBossContestant: (payload = {}) => api.post('/boss/eliminate', payload),
   crownBossWinner: (payload = {}) => api.post('/boss/crown-winner', payload),
 
+  listShows: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return api.get(`/shows${qs ? `?${qs}` : ''}`, { noCache: true });
+  },
+  getShowDetail: (id) => api.get(`/shows/${id}`, { noCache: true }),
+  createShow: async (payload) => {
+    const res = await api.post('/shows', payload);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  updateShow: async (id, payload) => {
+    const res = await api.patch(`/shows/${id}`, payload);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  deleteShow: async (id) => {
+    const res = await api.del(`/shows/${id}`);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  createShowEpisode: async (showId, payload) => {
+    const res = await api.post(`/shows/${showId}/episodes`, payload);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  updateShowEpisode: async (episodeId, payload) => {
+    const res = await api.patch(`/shows/episodes/${episodeId}`, payload);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  deleteShowEpisode: async (episodeId) => {
+    const res = await api.del(`/shows/episodes/${episodeId}`);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  trackShowEpisodeView: (episodeId) => api.post(`/shows/episodes/${episodeId}/view`, {}),
+  createShowPoll: async (showId, payload) => {
+    const res = await api.post(`/shows/${showId}/polls`, payload);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  updateShowPoll: async (pollId, payload) => {
+    const res = await api.patch(`/shows/polls/${pollId}`, payload);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  deleteShowPoll: async (pollId) => {
+    const res = await api.del(`/shows/polls/${pollId}`);
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+  voteShowPoll: async (pollId, optionId) => {
+    const res = await api.post(`/shows/polls/${pollId}/vote`, { optionId });
+    invalidateApiGetCache('/shows');
+    return res;
+  },
+
   listNotifications: () => api.get('/notifications'),
   markAllNotificationsRead: () => api.patch('/notifications/read-all', {})
 };

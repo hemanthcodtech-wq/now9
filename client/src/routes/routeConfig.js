@@ -10,7 +10,8 @@ export const ROUTES = Object.freeze({
   SHORT_VIDEOS: '/short-videos',
   VIDEO_PLAYER: '/video-player',
   COMMON_PEOPLE: '/common-people',
-  BOSS_OF_HOUSE: '/boss-of-house',
+  SHOWS: '/shows',
+  BOSS_OF_HOUSE: '/shows',
   ADMIN: '/admin',
   ADMIN_DASHBOARD: '/admin/dashboard',
   ADMIN_LIVE_BROADCAST: '/admin/live-broadcast',
@@ -21,7 +22,8 @@ export const ROUTES = Object.freeze({
   ADMIN_POLLS: '/admin/polls',
   ADMIN_USERS: '/admin/users',
   ADMIN_REPORTS: '/admin/reports',
-  ADMIN_BOSS_HOUSE: '/admin/boss-house',
+  ADMIN_SHOWS: '/admin/shows',
+  ADMIN_BOSS_HOUSE: '/admin/shows',
   ADMIN_SETTINGS: '/admin/settings'
 });
 
@@ -35,7 +37,8 @@ export const ADMIN_TAB_TO_ROUTE = Object.freeze({
   surveys: ROUTES.ADMIN_POLLS,
   'customer-tasks': ROUTES.ADMIN_USERS,
   constituencies: ROUTES.ADMIN_REPORTS,
-  'boss-house': ROUTES.ADMIN_BOSS_HOUSE,
+  shows: ROUTES.ADMIN_SHOWS,
+  'boss-house': ROUTES.ADMIN_SHOWS,
   settings: ROUTES.ADMIN_SETTINGS
 });
 
@@ -56,8 +59,9 @@ export const SCREEN_TO_ROUTE = Object.freeze({
   'short-videos': ROUTES.SHORT_VIDEOS,
   'video-player': ROUTES.VIDEO_PLAYER,
   'common-people': ROUTES.COMMON_PEOPLE,
-  'big-boss': ROUTES.BOSS_OF_HOUSE,
-  'bigg-boss': ROUTES.BOSS_OF_HOUSE,
+  shows: ROUTES.SHOWS,
+  'big-boss': ROUTES.SHOWS,
+  'bigg-boss': ROUTES.SHOWS,
   'area-specials': ROUTES.HOME,
   admin: ROUTES.ADMIN
 });

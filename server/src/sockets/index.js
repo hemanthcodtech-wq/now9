@@ -63,6 +63,14 @@ export function initSockets(httpServer) {
       if (surveyId) socket.join(`survey:${surveyId}`);
     });
 
+    socket.on('subscribe:show', (showId) => {
+      if (showId) socket.join(`show:${showId}`);
+    });
+
+    socket.on('unsubscribe:show', (showId) => {
+      if (showId) socket.leave(`show:${showId}`);
+    });
+
     socket.on('subscribe:admin', () => {
       if (socket.user && (socket.user.role === ROLES.ADMIN || socket.user.role === ROLES.SUPER_ADMIN)) {
         socket.join('admin');

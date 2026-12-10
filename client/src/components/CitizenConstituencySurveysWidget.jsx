@@ -230,7 +230,7 @@ export default function CitizenConstituencySurveysWidget({
             ))}
           </div>
 
-          <div className="max-h-36 overflow-y-auto phone-scroll grid grid-cols-1 sm:grid-cols-2 gap-1">
+          <div className="max-h-36 overflow-y-auto phone-scroll grid grid-cols-1 gap-1">
             {filteredConstituencies.length === 0 ? (
               <p className="text-[9.5px] text-gray-500 p-2 col-span-full text-center">Loading AP &amp; TS constituencies...</p>
             ) : (
@@ -273,7 +273,7 @@ export default function CitizenConstituencySurveysWidget({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 gap-2">
           {surveys.slice(0, 6).map((s) => {
             const done = submittedIds.has(s._id);
             const langMeta = getLanguageMeta(s.language, s.title);

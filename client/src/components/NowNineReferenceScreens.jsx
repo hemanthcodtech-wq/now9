@@ -43,12 +43,14 @@ import {
   Newspaper,
   Camera,
   Upload,
-  MoreHorizontal
+  MoreHorizontal,
+  Tv
 } from 'lucide-react';
 import InstagramVideoUploadModal from './InstagramVideoUploadModal';
 import InstagramSocialPlatform from './InstagramSocialPlatform';
 import ScheduledStreamsCarousel from './ScheduledStreamsCarousel';
 import CitizenConstituencySurveysWidget from './CitizenConstituencySurveysWidget';
+import CitizenShowsScreen from './CitizenShowsScreen';
 import { getLanguageMeta, getLocalizedText } from '../utils/languageUtils';
 import { 
   getCommonTalksVideos, 
@@ -198,7 +200,8 @@ export function BottomNavBar({ activeTab = 'home', onTabChange = () => {} }) {
   ];
 
   return (
-    <div className="h-14 pb-[max(0.25rem,env(safe-area-inset-bottom))] border-t border-[#1C1C22] bg-[#0E0E12] px-2 flex items-center justify-around z-30 select-none shrink-0">
+    <div className="h-14 pb-[max(0.25rem,env(safe-area-inset-bottom))] border-t border-[#1C1C22] bg-[#0E0E12] px-2 flex items-center justify-center z-30 select-none shrink-0">
+      <div className="w-full max-w-md flex items-center justify-around">
       {tabs.map((tab) => {
         const Icon = tab.icon;
         const isActive = activeTab === tab.id;
@@ -222,6 +225,7 @@ export function BottomNavBar({ activeTab = 'home', onTabChange = () => {} }) {
           </button>
         );
       })}
+      </div>
     </div>
   );
 }
@@ -605,43 +609,40 @@ export function ScreenLogin({
         </div>
       )}
 
-      {/* Main Content - Clean, focused login experience */}
+      {/* Main Content - Compact Mobile Screen Layout */}
       <div className="flex-1 min-h-0 px-4 sm:px-5 pt-4 pb-2 flex flex-col justify-between z-10 overflow-y-auto phone-scroll">
         {/* Brand Logo & Header */}
         <div className="text-center pt-2 shrink-0">
-          {/* Official Golden 9 Logo */}
           <div className="flex items-center justify-center mb-1">
-            <img 
-              src="/now9_icon.png" 
-              alt="now9 logo" 
-              className="w-16 h-16 sm:w-18 sm:h-18 object-contain drop-shadow-[0_0_24px_rgba(245,199,84,0.45)] hover:scale-105 transition-transform"
+            <img
+              src="/now9_icon.png"
+              alt="now9 logo"
+              className="w-16 h-16 object-contain drop-shadow-[0_0_24px_rgba(245,199,84,0.45)] hover:scale-105 transition-transform"
             />
           </div>
 
-          {/* Official nownine Branding Banner */}
           <div className="flex items-center justify-center px-2">
-            <img 
-              src="/now9_banner.png" 
-              alt="nownine - VOTE | WATCH | ENGAGE" 
-              className="w-52 sm:w-56 max-w-[95%] object-contain mx-auto"
+            <img
+              src="/now9_banner.png"
+              alt="nownine - VOTE | WATCH | ENGAGE"
+              className="w-48 max-w-[95%] object-contain mx-auto"
             />
           </div>
 
-          {/* Location Selector Pill - Exact Match to Reference Mockup */}
-          <div className="mt-3 flex items-center justify-between px-3.5 py-2 rounded-full bg-[#0E0E12] border border-amber-500/40 shadow-md text-left group">
+          {/* Location Selector Pill */}
+          <div className="mt-3 flex items-center justify-between px-3 py-2 rounded-full bg-[#0E0E12] border border-amber-500/40 shadow-md text-left group">
             <button
               type="button"
               onClick={() => setIsAddressModalOpen(true)}
-              className="flex items-center gap-2.5 min-w-0 cursor-pointer text-left flex-1"
+              className="flex items-center gap-2 min-w-0 cursor-pointer text-left flex-1"
             >
-              {/* Circular yellow ring around MapPin icon */}
-              <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-[#F5C754] flex items-center justify-center shrink-0 text-[#F5C754] bg-[#14120B]">
-                <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#F5C754]" />
+              <div className="w-7 h-7 rounded-full border border-[#F5C754] flex items-center justify-center shrink-0 text-[#F5C754] bg-[#14120B]">
+                <MapPin className="w-3.5 h-3.5 text-[#F5C754]" />
               </div>
 
               <div className="min-w-0">
                 <div className="flex items-center gap-1 leading-tight">
-                  <span className="text-xs sm:text-sm font-extrabold text-white truncate">
+                  <span className="text-xs font-extrabold text-white truncate">
                     {currentLocation
                       ? `${currentLocation.locality || currentLocation.city}, ${currentLocation.city || currentLocation.state}`
                       : activeLocating
@@ -650,7 +651,7 @@ export function ScreenLogin({
                   </span>
                   <span className="text-[10px] text-[#F5C754] font-bold">▾</span>
                 </div>
-                <span className="text-[9px] sm:text-[10px] text-gray-400 block truncate mt-0.5 font-medium">
+                <span className="text-[9px] text-gray-400 block truncate mt-0.5 font-medium">
                   {currentLocation
                     ? `${currentLocation.assembly || currentLocation.district}${currentLocation.pincode ? ` • PIN ${currentLocation.pincode}` : ''}`
                     : activeLocating
@@ -660,7 +661,6 @@ export function ScreenLogin({
               </div>
             </button>
 
-            {/* Right side: 🛰️ Locating... / 🛰️ GPS Button */}
             <div className="flex items-center gap-1 shrink-0 ml-1.5">
               <button
                 type="button"
@@ -670,7 +670,7 @@ export function ScreenLogin({
                   setTimeout(() => setLocalLocating(false), 3200);
                   showToast('🛰️ Detecting Live GPS Coordinates...');
                 }}
-                className={`px-3 py-1 rounded-full border border-[#F5C754] bg-[#16140D] text-[#F5C754] text-[10px] sm:text-xs font-bold hover:bg-amber-500/20 cursor-pointer flex items-center gap-1.5 shadow-sm transition-all ${
+                className={`px-2.5 py-1 rounded-full border border-[#F5C754] bg-[#16140D] text-[#F5C754] text-[10px] font-bold hover:bg-amber-500/20 cursor-pointer flex items-center gap-1 shadow-sm transition-all ${
                   activeLocating ? 'animate-pulse ring-1 ring-amber-400/40' : ''
                 }`}
                 title="Detect live GPS"
@@ -684,7 +684,7 @@ export function ScreenLogin({
           {/* Heading & Auth Mode Switcher */}
           <div className="mt-3.5 text-left">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base sm:text-lg font-black text-white">
+              <h2 className="text-base font-black text-white">
                 {authMode === 'register' ? 'Create Account' : authMode === 'forgot' ? 'Reset Password' : 'Sign In / Register'}
               </h2>
               <div className="flex items-center bg-[#14141C] border border-[#262634] rounded-full p-0.5 text-[9px] font-bold">
@@ -704,7 +704,7 @@ export function ScreenLogin({
                 </button>
               </div>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-gray-400 mt-0.5 leading-snug">
+            <p className="text-[10px] text-gray-400 mt-0.5 leading-snug">
               {authMode === 'forgot'
                 ? 'Enter your registered email to receive a password reset link'
                 : 'Sign in or register with your NOW 9 email or Google account'}
@@ -810,7 +810,7 @@ export function ScreenLogin({
               }}
               className="text-[11px] font-semibold text-gray-400 hover:text-[#F5C754] transition-colors inline-block pt-0.5 cursor-pointer"
             >
-              Skip & Continue as Guest →
+              Skip &amp; Continue as Guest →
             </button>
           </div>
         </div>
@@ -823,7 +823,7 @@ export function ScreenLogin({
         </div>
       </div>
 
-      {/* iOS Home Indicator */}
+      {/* Bottom Indicator */}
       <div className="w-full pb-1 flex justify-center z-20 shrink-0">
         <div className="w-24 h-1 bg-white/20 rounded-full"></div>
       </div>
@@ -916,7 +916,7 @@ export function Screen1Splash({ onGetStarted, onNavigate = null }) {
             { label: 'Live On', icon: '🎙️', id: 'live-debates' },
             { label: 'News', icon: '📰', id: 'news' },
             { label: 'Common People', icon: '👥', id: 'common-people' },
-            { label: 'Boss of House', icon: '👁️', id: 'big-boss' },
+            { label: 'Shows', icon: '📺', id: 'shows' },
           ].map((item, idx) => (
             <button 
               key={idx}
@@ -1494,7 +1494,7 @@ export function Screen2Home({
                   { label: 'Political Survey', icon: FileText, target: 'survey', color: 'text-amber-400' },
                   { label: 'NowNine News', icon: Newspaper, target: 'news', color: 'text-[#F5C754]' },
                   { label: 'Live On', icon: Radio, target: 'live-debates', color: 'text-red-400' },
-                  { label: 'Boss of House', icon: Eye, target: 'big-boss', color: 'text-amber-400' },
+                  { label: 'Shows', icon: Tv, target: 'shows', color: 'text-amber-400' },
                   { label: 'Common People', icon: Users, target: 'common-people', color: 'text-emerald-400' },
                 ].map((item) => {
                   const Icon = item.icon;
@@ -1789,8 +1789,8 @@ export function Screen2Home({
               </div>
             </div>
 
-            {/* 2x2 / 4-col Feature Tiles Grid (Responsive across Mobile, Tablet, Desktop) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {/* 2x2 Feature Tiles Grid */}
+            <div className="grid grid-cols-2 gap-2.5">
               {/* Tile 1: Live On */}
               <button 
                 type="button"
@@ -1861,20 +1861,20 @@ export function Screen2Home({
                 </p>
               </button>
 
-              {/* Tile 4: Boss of House */}
+              {/* Tile 4: Shows */}
               <button 
                 type="button"
-                onClick={() => onNavigate('big-boss')}
+                onClick={() => onNavigate('shows')}
                 className="p-3.5 sm:p-4 rounded-2xl bg-[#0C1421] border border-[#1B2A41] hover:border-[#F5C754]/60 cursor-pointer transition-all duration-200 flex flex-col items-center justify-center text-center group active:scale-[0.98] shadow-md shadow-black/40"
               >
                 <div className="w-12 h-12 rounded-full border-2 border-[#F5C754] flex items-center justify-center text-[#F5C754] mb-2 bg-[#F5C754]/10 group-hover:scale-105 transition-transform shadow-inner">
-                  <Eye className="w-5 h-5 text-[#F5C754]" />
+                  <Tv className="w-5 h-5 text-[#F5C754]" />
                 </div>
                 <h3 className="font-black text-[14px] sm:text-[15px] text-white leading-snug tracking-tight">
-                  Boss of House
+                  Shows
                 </h3>
                 <p className="text-[10px] text-slate-300 mt-1 font-medium tracking-normal">
-                  Voting • Polls • Drama
+                  Talk Shows • Polls • Episodes
                 </p>
               </button>
             </div>
@@ -4311,8 +4311,8 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
 
       {/* Content Area */}
       <div className="flex-1 min-h-0 overflow-y-auto phone-scroll touch-pan-y pb-2">
-        {/* Video & Studio Live Broadcast Player (Responsive across Mobile, Tablet, Desktop) */}
-        <div className="relative w-full h-48 sm:h-64 md:h-72 lg:h-80 bg-black overflow-hidden shrink-0 group border-b border-[#232330]">
+        {/* Video & Studio Live Broadcast Player */}
+        <div className="relative w-full h-48 sm:h-52 bg-black overflow-hidden shrink-0 group border-b border-[#232330]">
           {/* 1. Underlying HD Studio Visualizer (Always active as backdrop & fallback) */}
           <div className="absolute inset-0 z-0 overflow-hidden">
             <img 
@@ -5094,62 +5094,42 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  return (
-    <div className="relative w-full h-full flex flex-col justify-between overflow-hidden bg-[#0A0A0D] text-white min-h-0">
-      <PhoneStatusBar />
+  const renderContestantsPanel = (showCtx = null) => {
+    const showSpecific = showCtx?.id
+      ? housemates.filter((h) => h.showId === showCtx.id)
+      : [];
+    const scopedHousemates =
+      showSpecific.length > 0
+        ? showSpecific
+        : housemates.filter((h) => !h.showId || (showCtx?.id && h.showId === showCtx.id));
+    const scopedActive = scopedHousemates.filter((h) => h.status !== 'Eliminated');
+    const scopedNominated = scopedActive.filter(
+      (h) => h.isNominated || h.status === 'Nominated' || h.status === 'Danger Zone'
+    );
+    const scopedVoting = scopedNominated.length > 0 ? scopedNominated : scopedActive;
 
-      {/* Toast Notification */}
+    const scopedEliminated = scopedHousemates.filter((h) => h.status === 'Eliminated');
+
+    return (
+    <div className="space-y-3">
       {toastMessage && (
-        <div className="absolute top-10 left-4 right-4 z-50 bg-[#1A1810] border border-[#F5C754] text-[#FDE047] px-3 py-1.5 rounded-full text-[10px] font-bold text-center shadow-2xl animate-fadeIn flex items-center justify-center gap-1.5">
-          <span>{toastMessage}</span>
+        <div className="p-2 rounded-xl bg-[#1A1810] border border-[#F5C754] text-[#FDE047] text-[10px] font-bold text-center shadow-lg animate-fadeIn">
+          {toastMessage}
         </div>
       )}
-
-      {/* Header */}
-      <div className="px-3 py-2 flex items-center justify-between border-b border-[#1C1C22] bg-[#0E0E12] shrink-0 z-20">
-        <div className="flex items-center gap-2">
-          <button 
-            type="button" 
-            onClick={onBack}
-            className="p-1 text-gray-300 hover:text-white rounded-lg hover:bg-[#1A1A22] transition-colors cursor-pointer"
-            title="Go Back"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <div className="flex items-center gap-1.5">
-            <div className="w-6 h-6 rounded-full border border-amber-400/80 bg-amber-400/15 flex items-center justify-center text-amber-300">
-              <Eye className="w-3.5 h-3.5" />
-            </div>
-            <div>
-              <h2 className="text-xs font-black text-white leading-tight flex items-center gap-1">
-                <span>Boss of House</span>
-                <span className="text-[7px] px-1 rounded bg-red-600 font-extrabold text-white animate-pulse">
-                  LIVE
-                </span>
-              </h2>
-              <p className="text-[8px] text-gray-400">2026 Season • Official Public Voting & Polls</p>
-            </div>
-          </div>
-        </div>
-
-        <span className="text-[8px] font-mono font-bold text-amber-300 px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-400/30">
-          {totalVotesCount > 0 ? `${totalVotesCount.toLocaleString()} Votes` : 'Official Voting'}
-        </span>
-      </div>
-
-      {/* Tabs */}
-      <div className="px-3 py-1.5 bg-[#0E0E12] border-b border-[#1C1C24] flex items-center justify-between gap-1 shrink-0">
+      {/* Sub-navigation for Contestants & Fan Voting */}
+      <div className="p-1 rounded-xl bg-[#0E0E14] border border-[#222232] flex items-center justify-between gap-1">
         {[
-          { id: 'voting', label: '🗳️ Voting' },
+          { id: 'voting', label: '🗳️ Fan Votes' },
           { id: 'tasks', label: '🏆 Tasks' },
-          { id: 'highlights', label: '🎬 Streams' },
-          { id: 'contestants', label: '👥 House' },
+          { id: 'highlights', label: '🎬 Clips' },
+          { id: 'contestants', label: '👥 Contestants' }
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id)}
-            className={`flex-1 py-1 px-1.5 rounded-lg text-[9px] font-bold transition-all text-center cursor-pointer ${
+            className={`flex-1 py-1.5 px-1.5 rounded-lg text-[9px] font-bold transition-all text-center cursor-pointer ${
               activeTab === tab.id
                 ? 'bg-[#F5C754] text-black shadow-xs font-black'
                 : 'text-gray-400 hover:text-white hover:bg-[#16161E]'
@@ -5160,8 +5140,8 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
         ))}
       </div>
 
-      {/* Main Content Area */}
-      <div className="flex-1 min-h-0 px-3 py-2.5 overflow-y-auto phone-scroll touch-pan-y space-y-3 pb-6">
+      {/* Main Contestants Content */}
+      <div className="space-y-3">
         {/* OFFICIAL TITLE WINNER BANNER */}
         {winner && (
           <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-500/25 via-yellow-500/20 to-[#18140C] border-2 border-amber-400 flex items-center gap-2.5 shadow-lg">
@@ -5170,7 +5150,7 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
             </div>
             <div className="min-w-0">
               <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-black text-[7.5px] font-black uppercase">
-                👑 {winner.winnerTitle || 'Boss of House Champion 2026'}
+                👑 {winner.winnerTitle || 'Show Champion 2026'}
               </span>
               <h3 className="text-xs font-black text-white truncate mt-0.5">{winner.name}</h3>
               <p className="text-[8px] text-amber-200">{winner.votes || 0} votes • {winner.taskScore || 0} task pts</p>
@@ -5199,7 +5179,7 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
 
             {/* 2x2 Nominated Contestant Cards */}
             <div className="grid grid-cols-2 gap-2.5">
-              {votingList.map((c) => {
+              {scopedVoting.map((c) => {
                 const isSelected = selectedContestant === c.id;
                 return (
                   <div
@@ -5503,7 +5483,7 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
         {/* VIEW 4: ALL HOUSEMATES & ELIMINATION HISTORY */}
         {activeTab === 'contestants' && (
           <div className="space-y-2">
-            {housemates.map((hm) => {
+            {scopedHousemates.map((hm) => {
               const badgeClass =
                 hm.status === 'Winner'
                   ? 'bg-amber-400 text-black border-amber-300'
@@ -5541,17 +5521,26 @@ export function ScreenBigBoss({ onBack, onNavigate }) {
                 </div>
               );
             })}
-            {eliminatedHousemates.length > 0 && (
+            {scopedEliminated.length > 0 && (
               <p className="text-[8.5px] text-center text-gray-500 pt-1">
-                {eliminatedHousemates.length} housemate(s) eliminated so far based on votes &amp; task performance.
+                {scopedEliminated.length} contestant(s) eliminated so far based on votes &amp; task performance.
               </p>
             )}
           </div>
         )}
       </div>
-
-      <BottomNavBar activeTab="home" onTabChange={onNavigate || onBack} />
     </div>
+    );
+  };
+
+  return (
+    <CitizenShowsScreen
+      onBack={onBack}
+      onNavigate={onNavigate}
+      PhoneStatusBar={PhoneStatusBar}
+      BottomNavBar={BottomNavBar}
+      renderContestantsSection={renderContestantsPanel}
+    />
   );
 }
 
@@ -5587,12 +5576,11 @@ export function PhoneFrame({ children, title = null, stepBadge = null, isCard = 
 
   return (
     <div className="w-full h-full min-h-0 flex flex-col items-center justify-center p-0">
-      {/* Responsive App Shell (Full edge-to-edge on mobile, spacious frame on tablet & desktop) */}
+      {/* Centered Compact Mobile App Shell (fixed max-w-[420px] so it never extends too wide) */}
       <div 
-        className="relative w-full max-w-full sm:max-w-[600px] md:max-w-[740px] lg:max-w-[920px] xl:max-w-[1060px] h-[100dvh] max-h-[100dvh] sm:h-[min(860px,calc(100vh-44px))] sm:rounded-[28px] sm:p-[4px] sm:bg-gradient-to-b sm:from-[#3E382A] sm:via-[#1E1E22] sm:to-[#322B1C] sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:border sm:border-[#52482E]/80 transition-all duration-300 flex flex-col min-h-0 overflow-hidden"
+        className="relative w-full max-w-[420px] h-[100dvh] max-h-[100dvh] sm:h-[min(850px,calc(100vh-44px))] sm:rounded-[34px] sm:p-[4px] sm:bg-gradient-to-b sm:from-[#3E382A] sm:via-[#1E1E22] sm:to-[#322B1C] sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:border sm:border-[#52482E]/80 transition-all duration-300 flex flex-col min-h-0 overflow-hidden"
       >
-        {/* Screen Container */}
-        <div className="w-full h-full min-h-0 sm:rounded-[24px] overflow-hidden bg-[#0A0A0D] sm:border sm:border-black/90 relative flex flex-col">
+        <div className="w-full h-full min-h-0 sm:rounded-[30px] overflow-hidden bg-[#0A0A0D] sm:border sm:border-black/90 relative flex flex-col">
           {children}
         </div>
       </div>

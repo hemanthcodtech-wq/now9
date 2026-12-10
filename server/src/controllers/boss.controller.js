@@ -16,6 +16,7 @@ import { cacheStore } from '../config/redis.js';
 export const createContestantSchema = {
   body: z.object({
     contestantCode: z.string().trim().optional(),
+    showId: z.string().trim().optional(),
     name: z.string().trim().min(1).max(100),
     teluguName: z.string().trim().max(100).optional(),
     role: z.string().trim().max(100).optional(),
@@ -107,6 +108,7 @@ async function getFormattedContestants() {
       id: item.contestantCode || String(item._id),
       dbId: item._id,
       contestantCode: item.contestantCode,
+      showId: item.showId || '',
       name: item.name,
       teluguName: item.teluguName,
       role: item.role,

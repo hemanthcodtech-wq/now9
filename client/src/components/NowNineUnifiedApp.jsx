@@ -247,6 +247,7 @@ export default function NowNineUnifiedApp() {
         return <ScreenNews onBack={() => handleNav('home')} onNavigate={handleNav} />;
       case 'short-videos':
         return <Screen5ShortVideos onBack={() => handleNav('home')} onSelectShort={() => handleNav('video-player')} onNavigate={handleNav} />;
+      case 'shows':
       case 'big-boss':
       case 'bigg-boss':
         return <ScreenBigBoss onBack={() => handleNav('home')} onNavigate={handleNav} />;

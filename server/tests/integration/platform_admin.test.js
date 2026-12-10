@@ -760,4 +760,114 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
       .set('Authorization', `Bearer ${adminToken}`);
     expect(inactiveList.body.data.some((s) => s._id === surveyId)).toBe(true);
   });
+
+  it('supports Shows & Episodes (Watch-Only Talk Shows vs Fan Poll Shows), YouTube unlisted episodes & immutable fan poll voting', async () => {
+    // 1. Create a Watch-Only Talk Show (Telugu)
+    const talkShowRes = await request(app)
+      .post('/api/v1/shows')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'ప్రజా వేదిక ప్రత్యేక ఇంటర్వ్యూ',
+        category: 'WATCH_ONLY',
+        subCategory: 'Celebrity Interview',
+        language: 'te',
+        host: 'Srinivas',
+        broadcastTime: 'Every Friday 8:00 PM IST'
+      });
+    expect(talkShowRes.status).toBe(201);
+    const talkShowId = talkShowRes.body.data.id;
+
+    // Adding fan poll to WATCH_ONLY talk show must be rejected
+    const blockedPollRes = await request(app)
+      .post(`/api/v1/shows/${talkShowId}/polls`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        question: 'Should fail on watch-only?',
+        options: [{ label: 'Yes' }, { label: 'No' }]
+      });
+    expect(blockedPollRes.status).toBe(400);
+
+    // Add YouTube Unlisted Episode to Talk Show
+    const talkEpRes = await request(app)
+      .post(`/api/v1/shows/${talkShowId}/episodes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        episodeNumber: 1,
+        title: 'ఎపిసోడ్ 1: రాష్ట్ర అభివృద్ధి చర్చ',
+        language: 'te',
+        broadcastTime: 'Fri 8:00 PM',
+        videoUrl: 'https://youtu.be/dQw4w9WgXcQ'
+      });
+    expect(talkEpRes.status).toBe(201);
+    expect(talkEpRes.body.data.thumbnailUrl).toContain('img.youtube.com/vi/dQw4w9WgXcQ');
+
+    // 2. Create a Fan Poll Reality Show (English)
+    const pollShowRes = await request(app)
+      .post('/api/v1/shows')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Now9 Star Challenge',
+        category: 'FAN_POLL_SHOW',
+        subCategory: 'Fan Poll Reality',
+        language: 'en',
+        host: 'Anchor Ravi',
+        broadcastTime: 'Sat & Sun 9:00 PM IST'
+      });
+    expect(pollShowRes.status).toBe(201);
+    const pollShowId = pollShowRes.body.data.id;
+
+    const epRes = await request(app)
+      .post(`/api/v1/shows/${pollShowId}/episodes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        episodeNumber: 5,
+        title: 'Episode 5: Captaincy Clash',
+        language: 'en',
+        broadcastTime: 'Sunday 9:00 PM IST',
+        videoUrl: 'https://youtu.be/aqz-KE-bpKQ',
+        isLive: true
+      });
+    expect(epRes.status).toBe(201);
+    const epId = epRes.body.data.id;
+
+    // Add Episode Fan Poll
+    const createPollRes = await request(app)
+      .post(`/api/v1/shows/${pollShowId}/polls`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        episodeId: epId,
+        question: 'Who won your heart in Episode 5?',
+        language: 'en',
+        options: [
+          { optionId: 'opt_a', label: 'Contestant A' },
+          { optionId: 'opt_b', label: 'Contestant B' }
+        ]
+      });
+    expect(createPollRes.status).toBe(201);
+    const pollId = createPollRes.body.data.id;
+
+    // Citizen votes once on the episode poll
+    const voteRes = await request(app)
+      .post(`/api/v1/shows/polls/${pollId}/vote`)
+      .set('X-Device-Id', 'citizen-show-viewer-1')
+      .send({ optionId: 'opt_a' });
+    expect(voteRes.status).toBe(201);
+    expect(voteRes.body.data.poll.totalVotes).toBe(1);
+    expect(voteRes.body.data.poll.options[0].percent).toBe(100);
+
+    // Repeat vote by same viewer is blocked (409 Conflict)
+    const repeatVoteRes = await request(app)
+      .post(`/api/v1/shows/polls/${pollId}/vote`)
+      .set('X-Device-Id', 'citizen-show-viewer-1')
+      .send({ optionId: 'opt_b' });
+    expect(repeatVoteRes.status).toBe(409);
+
+    // Public listShows returns both shows, episodes, polls, and viewer's locked vote
+    const listRes = await request(app)
+      .get('/api/v1/shows')
+      .set('X-Device-Id', 'citizen-show-viewer-1');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.data.shows.length).toBeGreaterThanOrEqual(2);
+    expect(listRes.body.data.myVotes[pollId]).toBe('opt_a');
+  });
 });

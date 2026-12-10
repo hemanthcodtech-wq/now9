@@ -192,7 +192,7 @@ export default function AppRoutes() {
             }
           />
           <Route
-            path={ROUTES.BOSS_OF_HOUSE}
+            path={ROUTES.SHOWS}
             element={
               <ScreenBigBoss
                 onBack={() => handleNav('home')}
@@ -200,6 +200,7 @@ export default function AppRoutes() {
               />
             }
           />
+          <Route path="/boss-of-house" element={<Navigate to={ROUTES.SHOWS} replace />} />
           <Route path="*" element={<Navigate to={ROUTES.HOME} replace />} />
         </Route>
       </Routes>

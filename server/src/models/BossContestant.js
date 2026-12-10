@@ -8,6 +8,12 @@ const bossContestantSchema = new mongoose.Schema(
       unique: true,
       index: true
     },
+    showId: {
+      type: String,
+      trim: true,
+      default: '',
+      index: true
+    },
     name: {
       type: String,
       required: true,

@@ -16,6 +16,7 @@ import newsRoutes from './news.routes.js';
 import broadcastRoutes from './broadcast.routes.js';
 import videoRoutes from './video.routes.js';
 import bossRoutes from './boss.routes.js';
+import showsRoutes from './shows.routes.js';
 import socialRoutes from './social.routes.js';
 import { isDatabaseReady } from '../config/database.js';
 import { sendSuccess, sendError } from '../utils/response.js';
@@ -62,6 +63,7 @@ router.use('/news', newsRoutes);
 router.use('/broadcasts', broadcastRoutes);
 router.use('/videos', videoRoutes);
 router.use('/boss', bossRoutes);
+router.use('/shows', showsRoutes);
 router.use('/social', socialRoutes);
 router.use('/', communityRoutes);
 

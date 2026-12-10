@@ -58,12 +58,14 @@ import {
   ChevronDown,
   Pencil,
   Film,
-  ClipboardList
+  ClipboardList,
+  Tv
 } from 'lucide-react';
 import LiveStreamModal from './LiveStreamModal';
 import AdminBroadcastStudio from './AdminBroadcastStudio';
 import AdminStreamRecordings from './AdminStreamRecordings';
 import AdminConstitutionalSurveys from './AdminConstitutionalSurveys';
+import AdminShowsManager from './AdminShowsManager';
 import AdminLanguageSelector from './AdminLanguageSelector';
 import { getStoredBallotData, recordLiveBallot, resetAllBallotsToZero, syncBallotsFromServer, VOTE_CAST_EVENT } from '../data/voteStore';
 import { invalidateApiGetCache } from '../services/api';
@@ -1697,7 +1699,7 @@ export default function NowNineAdminDashboard({
             { id: 'surveys', label: 'Manage Polls', icon: BarChart3 },
             { id: 'customer-tasks', label: 'Manage Users', icon: Users },
             { id: 'constituencies', label: 'View Reports', icon: TrendingUp },
-            { id: 'boss-house', label: 'Boss of House', icon: Eye },
+            { id: 'shows', label: 'Shows', icon: Tv },
             { id: 'settings', label: 'Settings', icon: Settings },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -2214,7 +2216,7 @@ export default function NowNineAdminDashboard({
                   </span>
                 </div>
                 <div className="p-3.5 rounded-2xl bg-[#0F0F18] border border-rose-500/30">
-                  <span className="text-[10px] text-rose-400 font-bold block">Boss of House Votes</span>
+                  <span className="text-[10px] text-rose-400 font-bold block">Shows &amp; Fan Poll Votes</span>
                   <span className="text-2xl font-black text-rose-300 font-mono">
                     {customerActivities.filter(a => a.type === 'boss-house').length}
                   </span>
@@ -2228,7 +2230,7 @@ export default function NowNineAdminDashboard({
                     { id: 'all', label: 'All Tasks', icon: '⚡' },
                     { id: 'vote', label: 'Electoral Ballots', icon: '🗳️' },
                     { id: 'survey', label: 'Surveys', icon: '📊' },
-                    { id: 'boss-house', label: 'Boss House', icon: '👑' },
+                    { id: 'boss-house', label: 'Shows Votes', icon: '📺' },
                     { id: 'live', label: 'Live Debates', icon: '🔴' },
                     { id: 'news', label: 'News', icon: '📰' },
                     { id: 'location', label: 'GPS', icon: '📍' },
@@ -3590,17 +3592,21 @@ export default function NowNineAdminDashboard({
             </div>
           )}
 
-          {/* VIEW 6: BOSS OF HOUSE SEASON COMMAND CENTER */}
-          {activeTab === 'boss-house' && (
+          {/* VIEW 6: SHOWS COMMAND CENTER (TALK SHOWS, FAN POLLS, EPISODES & CONTESTANTS) */}
+          {(activeTab === 'shows' || activeTab === 'boss-house') && (
+            <AdminShowsManager
+              showToast={showToast}
+              contestants={bossContestants}
+              renderContestantsSection={() => (
             <div className="space-y-6 animate-fadeIn">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-200 gap-3">
                 <div>
                   <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
                     <Eye className="w-5 h-5 text-amber-600" />
-                    <span>Boss of House • Contestants, Tasks, Streams, Eliminations &amp; Winner</span>
+                    <span>Show Contestants, Tasks, Streams, Eliminations &amp; Winner</span>
                   </h2>
                   <p className="text-xs text-gray-600 mt-0.5">
-                    Select housemates, assign tasks &amp; award performance points, stream episode videos, eliminate by votes &amp; performance, and crown the Boss of House title winner.
+                    Select contestants, assign tasks &amp; award performance points, stream episode videos, eliminate by votes &amp; performance, and crown the Show Champion title winner.
                   </p>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -4095,6 +4101,8 @@ export default function NowNineAdminDashboard({
                 </div>
               </div>
             </div>
+              )}
+            />
           )}
 
           {/* VIEW 8: SETTINGS & RESULTS EMBARGO CONTROLS */}

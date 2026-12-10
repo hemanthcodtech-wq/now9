@@ -5,6 +5,9 @@ import { ACCOUNT_STATUS, ROLES } from '../constants/roles.js';
 import { User } from '../models/User.js';
 import { SiteSetting } from '../models/SiteSetting.js';
 import { Category } from '../models/Category.js';
+import { Show } from '../models/Show.js';
+import { ShowEpisode } from '../models/ShowEpisode.js';
+import { ShowEpisodePoll } from '../models/ShowEpisodePoll.js';
 import { ensureConstituenciesSeeded } from '../controllers/constituency.controller.js';
 
 export async function ensureBootstrapData() {
@@ -37,6 +40,90 @@ export async function ensureBootstrapData() {
 
     // 3. Ensure all 294 AP & Telangana Constituencies exist
     await ensureConstituenciesSeeded();
+
+    // 3b. Ensure initial Shows exist in non-test environments so /shows displays live selectable programs
+    if (process.env.NODE_ENV !== 'test' && (await Show.estimatedDocumentCount()) === 0) {
+      const [fanShow, talkShow] = await Show.insertMany([
+        {
+          showCode: 'show_fan_poll_season_1',
+          title: 'Now9 Star Reality • Fan Voting Show',
+          subtitle: 'Watch episodes & vote live for your favourite contestants',
+          description: 'Interactive reality show where viewers watch YouTube episodes and vote in live episode polls and contestant eliminations.',
+          category: 'FAN_POLL_SHOW',
+          subCategory: 'Fan Poll Reality',
+          language: 'en',
+          host: 'Now9 Entertainment Desk',
+          broadcastTime: 'Sat & Sun • 9:00 PM IST',
+          videoUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+          thumbnailUrl: 'https://img.youtube.com/vi/aqz-KE-bpKQ/hqdefault.jpg',
+          featured: true,
+          status: 'ACTIVE',
+          displayOrder: 1
+        },
+        {
+          showCode: 'show_talk_interview_1',
+          title: 'ప్రజా వేదిక • Special Talk Show & Interview',
+          subtitle: 'In-depth leaders & civic experts interview (Watch Only)',
+          description: 'Watch-only Telugu talk show and political interview special covering AP & Telangana public priorities.',
+          category: 'WATCH_ONLY',
+          subCategory: 'Talk Show / Interview',
+          language: 'te',
+          host: 'Now9 Senior Anchor',
+          broadcastTime: 'Every Friday • 8:00 PM IST',
+          videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+          thumbnailUrl: 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+          featured: false,
+          status: 'ACTIVE',
+          displayOrder: 2
+        }
+      ]).catch(() => []);
+
+      if (fanShow && talkShow) {
+        const [fanEp] = await ShowEpisode.insertMany([
+          {
+            showId: fanShow._id,
+            episodeCode: 'ep_fan_1',
+            episodeNumber: 1,
+            title: 'Episode 1: Grand Premiere & Nomination Task',
+            description: 'Opening night YouTube episode — vote in the fan poll below while watching!',
+            language: 'en',
+            broadcastTime: 'Saturday • 9:00 PM IST',
+            videoUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
+            thumbnailUrl: 'https://img.youtube.com/vi/aqz-KE-bpKQ/hqdefault.jpg',
+            duration: '42:00',
+            isLive: true
+          },
+          {
+            showId: talkShow._id,
+            episodeCode: 'ep_talk_1',
+            episodeNumber: 1,
+            title: 'ఎపిసోడ్ 1: రాష్ట్ర అభివృద్ధి & పౌర ప్రాధాన్యతలపై ప్రత్యేక చర్చ',
+            description: 'Special interview episode — pure watch mode.',
+            language: 'te',
+            broadcastTime: 'Friday • 8:00 PM IST',
+            videoUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            thumbnailUrl: 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
+            duration: '35:00',
+            isLive: false
+          }
+        ]).catch(() => []);
+
+        if (fanEp) {
+          await ShowEpisodePoll.create({
+            showId: fanShow._id,
+            episodeId: fanEp._id,
+            question: 'Which contestant gave the best performance in Episode 1?',
+            language: 'en',
+            isOpen: true,
+            options: [
+              { optionId: 'opt_1', label: 'Vishnupriya', symbol: '🌟', votes: 0 },
+              { optionId: 'opt_2', label: 'Teja', symbol: '🎭', votes: 0 },
+              { optionId: 'opt_3', label: 'Gautham', symbol: '🔥', votes: 0 }
+            ]
+          }).catch(() => {});
+        }
+      }
+    }
 
     // 4. Ensure at least one SUPER_ADMIN exists in production/development so Admin Panel is accessible
     const adminEmail = (process.env.SEED_ADMIN_EMAIL || 'admin@now9.in').trim().toLowerCase();

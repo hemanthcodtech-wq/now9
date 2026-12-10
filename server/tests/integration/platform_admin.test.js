@@ -48,6 +48,11 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
     expect(ready.status).toBe(200);
     expect(ready.body.data.database).toBe('connected');
 
+    const home = await request(app).get('/api/v1/public/home');
+    expect(home.status).toBe(200);
+    expect(home.body.data).toHaveProperty('scheduledBroadcasts');
+    expect(home.body.data).toHaveProperty('statistics');
+
     const corsRes = await request(app)
       .options('/api/polls')
       .set('Origin', 'https://now9-two.vercel.app')

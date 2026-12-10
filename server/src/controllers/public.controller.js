@@ -64,6 +64,7 @@ export const getHomePayload = asyncHandler(async (_req, res) => {
       featuredPolls,
       latestNews,
       activeBroadcast,
+      scheduledBroadcasts,
       settings,
       stats
     ] = await Promise.all([

@@ -26,7 +26,6 @@ import {
   Check,
   Search,
   Radio,
-  Newspaper,
   Play,
   Pause,
   Plus,
@@ -59,13 +58,15 @@ import {
   Pencil,
   Film,
   ClipboardList,
-  Tv
+  Tv,
+  Briefcase
 } from 'lucide-react';
 import LiveStreamModal from './LiveStreamModal';
 import AdminBroadcastStudio from './AdminBroadcastStudio';
 import AdminStreamRecordings from './AdminStreamRecordings';
 import AdminConstitutionalSurveys from './AdminConstitutionalSurveys';
 import AdminShowsManager from './AdminShowsManager';
+import AdminJobOffersManager from './AdminJobOffersManager';
 import AdminLanguageSelector from './AdminLanguageSelector';
 import { getStoredBallotData, recordLiveBallot, resetAllBallotsToZero, syncBallotsFromServer, VOTE_CAST_EVENT } from '../data/voteStore';
 import { invalidateApiGetCache } from '../services/api';
@@ -86,13 +87,6 @@ import {
   deleteRecordedSession, 
   subscribeBroadcast 
 } from '../data/liveBroadcastStore';
-import { 
-  getPublishedNews, 
-  publishNewsItem, 
-  updateNewsItem,
-  deleteNewsItem, 
-  subscribeNews 
-} from '../data/newsStore';
 import { 
   getPublishedHousemates, 
   getBossFullState,
@@ -134,6 +128,13 @@ export default function NowNineAdminDashboard({
   const setActiveTab = (tabId) => {
     navigate(ADMIN_TAB_TO_ROUTE[tabId] || ADMIN_TAB_TO_ROUTE.overview);
   };
+
+  useEffect(() => {
+    const clean = String(location.pathname || '').toLowerCase().replace(/\/+$/, '');
+    if (clean === '/admin/news' || clean.startsWith('/admin/news/')) {
+      navigate(ADMIN_TAB_TO_ROUTE.jobs, { replace: true });
+    }
+  }, [location.pathname, navigate]);
   const [activeCitizenSession, setActiveCitizenSession] = useState(() => getActiveCitizenSession());
   const [selectedConstituencyKey, setSelectedConstituencyKey] = useState(() => {
     const saved = getActiveCitizenSession();
@@ -515,7 +516,7 @@ export default function NowNineAdminDashboard({
 
   // Live Citizen Activity Stream State (Captures everything customers do on website)
   const [customerActivities, setCustomerActivities] = useState(() => getCustomerActivities());
-  const [activityFilter, setActivityFilter] = useState('all'); // 'all' | 'vote' | 'survey' | 'boss-house' | 'live' | 'news' | 'location'
+  const [activityFilter, setActivityFilter] = useState('all'); // 'all' | 'vote' | 'survey' | 'boss-house' | 'live' | 'jobs' | 'location'
   const [activitySearch, setActivitySearch] = useState('');
 
   useEffect(() => {
@@ -1384,89 +1385,6 @@ export default function NowNineAdminDashboard({
 
 // Real-time auditStream managed via voteStore
 
-  // Live News Management (Connected to News Store)
-  const [newsFeed, setNewsFeed] = useState(() => getPublishedNews());
-  const [newNewsTitle, setNewNewsTitle] = useState('');
-  const [newNewsLanguage, setNewNewsLanguage] = useState('en');
-  const [newNewsContent, setNewNewsContent] = useState('');
-  const [newNewsImg, setNewNewsImg] = useState('');
-  const [newNewsCategory, setNewNewsCategory] = useState('Mahabubnagar');
-  const [isAddNewsQuickModalOpen, setIsAddNewsQuickModalOpen] = useState(false);
-  const [quickNewsTitle, setQuickNewsTitle] = useState('');
-  const [quickNewsLanguage, setQuickNewsLanguage] = useState('en');
-  const [quickNewsContent, setQuickNewsContent] = useState('');
-  const [quickNewsImg, setQuickNewsImg] = useState('');
-  const [quickNewsCategory, setQuickNewsCategory] = useState('Almasguda');
-  const [editingNewsItem, setEditingNewsItem] = useState(null);
-
-  const handleSaveEditedNews = async (e) => {
-    e.preventDefault();
-    if (!editingNewsItem?.id || !editingNewsItem.title?.trim()) return;
-    await updateNewsItem(editingNewsItem.id, {
-      title: editingNewsItem.title.trim(),
-      language: editingNewsItem.language === 'te' ? 'te' : 'en',
-      category: editingNewsItem.category || 'Telangana',
-      summary: editingNewsItem.summary || '',
-      content: editingNewsItem.content || '',
-      img: editingNewsItem.img || ''
-    });
-    setNewsFeed(getPublishedNews());
-    setEditingNewsItem(null);
-    showToast('✅ News article updated & synced live!');
-  };
-
-  const handleQuickNewsSubmit = (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (!quickNewsTitle.trim()) {
-      showToast('⚠️ Please enter a news headline.');
-      return;
-    }
-    const published = publishNewsItem({
-      title: quickNewsTitle.trim(),
-      language: quickNewsLanguage,
-      content: quickNewsContent.trim(),
-      img: quickNewsImg.trim(),
-      category: quickNewsCategory.trim() || 'Almasguda'
-    });
-    if (published) {
-      setNewsFeed(getPublishedNews());
-      setQuickNewsTitle('');
-      setQuickNewsContent('');
-      setQuickNewsImg('');
-      setIsAddNewsQuickModalOpen(false);
-      showToast('📰 Breaking News Alert published live to Citizen App!');
-    }
-  };
-
-  useEffect(() => {
-    const unsub = subscribeNews((updatedList) => {
-      setNewsFeed(updatedList);
-    });
-    return unsub;
-  }, []);
-
-  const handleAddNews = (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    if (!newNewsTitle.trim()) {
-      showToast('⚠️ Please enter a news headline to publish live.');
-      return;
-    }
-    const published = publishNewsItem({
-      title: newNewsTitle.trim(),
-      language: newNewsLanguage,
-      content: newNewsContent.trim(),
-      img: newNewsImg.trim(),
-      category: newNewsCategory
-    });
-    if (published) {
-      setNewsFeed(getPublishedNews());
-      setNewNewsTitle('');
-      setNewNewsContent('');
-      setNewNewsImg('');
-      showToast('📰 Breaking News Alert published live! Now visible on Citizen Mobile App.');
-    }
-  };
-
   const handleCreateAdminPoll = async (e) => {
     e.preventDefault();
     const cleanedTitle = newPollTitle.trim();
@@ -1694,7 +1612,7 @@ export default function NowNineAdminDashboard({
             { id: 'constitutional-surveys', label: 'Constitutional Surveys', icon: ClipboardList },
             { id: 'live-broadcast', label: 'Live Broadcast', icon: Radio },
             { id: 'stream-recordings', label: 'Stream Recordings', icon: Film },
-            { id: 'news', label: 'Manage News', icon: Newspaper },
+            { id: 'jobs', label: 'Local Job Offers', icon: Briefcase },
             { id: 'live-debates', label: 'Manage Videos', icon: Play },
             { id: 'surveys', label: 'Manage Polls', icon: BarChart3 },
             { id: 'customer-tasks', label: 'Manage Users', icon: Users },
@@ -1861,7 +1779,7 @@ export default function NowNineAdminDashboard({
                 </p>
               </div>
 
-              {/* 4 Pure White Metric KPI Cards (Yellow Play, Blue News, Green Users, Purple Polls) */}
+              {/* 4 Pure White Metric KPI Cards (Yellow Play, Blue Jobs, Green Users, Purple Polls) */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5">
                 {/* 1. Total Videos */}
                 <button
@@ -1880,19 +1798,19 @@ export default function NowNineAdminDashboard({
                   </div>
                 </button>
 
-                {/* 2. Total News */}
+                {/* 2. Local Job Offers */}
                 <button
                   type="button"
-                  onClick={() => setActiveTab('news')}
+                  onClick={() => setActiveTab('jobs')}
                   className="text-left bg-white rounded-2xl p-5 border border-gray-100 shadow-xs flex flex-col justify-between hover:shadow-md hover:border-blue-300 transition cursor-pointer"
                 >
                   <div className="w-12 h-12 rounded-full bg-[#EBF3FE] flex items-center justify-center text-[#2563EB] shadow-xs mb-3">
-                    <Newspaper className="w-5 h-5" />
+                    <Briefcase className="w-5 h-5" />
                   </div>
                   <div>
-                    <span className="text-xs font-semibold text-gray-500 block">Total News</span>
+                    <span className="text-xs font-semibold text-gray-500 block">Local Job Offers</span>
                     <span className="text-2xl sm:text-3xl font-black text-gray-900 mt-0.5 block font-mono">
-                      {dashboardKpis ? dashboardKpis.totalNews : newsFeed.length}
+                      {dashboardKpis?.totalJobs ?? 0}
                     </span>
                   </div>
                 </button>
@@ -1985,7 +1903,7 @@ export default function NowNineAdminDashboard({
                       ))
                     ) : (
                       <div className="p-6 text-center rounded-xl bg-gray-50 border border-dashed border-gray-200 text-xs text-gray-500">
-                        No citizen activity recorded yet. Citizen votes, poll submissions, and news reads will appear here in real time.
+                        No citizen activity recorded yet. Citizen votes, poll submissions, and job views will appear here in real time.
                       </div>
                     )}
                   </div>
@@ -2012,11 +1930,11 @@ export default function NowNineAdminDashboard({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setIsAddNewsQuickModalOpen(true)}
+                      onClick={() => setActiveTab('jobs')}
                       className="w-full py-3 px-4 rounded-xl bg-[#18191E] text-white hover:bg-black font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shadow-xs cursor-pointer"
                     >
-                      <Newspaper className="w-4 h-4" />
-                      <span>Add News</span>
+                      <Briefcase className="w-4 h-4" />
+                      <span>Post Local Job Offer</span>
                     </button>
                     <button
                       type="button"
@@ -2232,7 +2150,7 @@ export default function NowNineAdminDashboard({
                     { id: 'survey', label: 'Surveys', icon: '📊' },
                     { id: 'boss-house', label: 'Shows Votes', icon: '📺' },
                     { id: 'live', label: 'Live Debates', icon: '🔴' },
-                    { id: 'news', label: 'News', icon: '📰' },
+                    { id: 'jobs', label: 'Jobs', icon: '💼' },
                     { id: 'location', label: 'GPS', icon: '📍' },
                   ].map((f) => (
                     <button
@@ -2401,7 +2319,7 @@ export default function NowNineAdminDashboard({
               {/* Tasks List */}
               <div className="space-y-2.5">
                 {customerActivities
-                  .filter(a => activityFilter === 'all' || a.type === activityFilter)
+                  .filter(a => activityFilter === 'all' || a.type === activityFilter || (activityFilter === 'jobs' && (a.type === 'jobs' || a.type === 'news')))
                   .filter(a => {
                     if (!activitySearch.trim()) return true;
                     const q = activitySearch.toLowerCase();
@@ -3417,179 +3335,9 @@ export default function NowNineAdminDashboard({
             </div>
           )}
 
-          {/* VIEW 5: NEWS & FLASH TICKER PUBLISHER */}
-          {activeTab === 'news' && (
-            <div className="space-y-5 animate-fadeIn">
-              <div className="flex items-center justify-between pb-3 border-b border-gray-200">
-                <div>
-                  <h2 className="text-xl font-black text-gray-900 flex items-center gap-2">
-                    <Newspaper className="w-5 h-5 text-amber-600" />
-                    <span>NowNine News & Flash Ticker Publisher</span>
-                  </h2>
-                  <p className="text-xs text-gray-600 mt-0.5">
-                    Publish breaking stories, constituency alerts, and live ticker bulletins directly to users
-                  </p>
-                </div>
-              </div>
-
-              {/* Publish News Form */}
-              <form onSubmit={handleAddNews} className="p-4 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-extrabold text-sm text-white">Publish Immediate Breaking Bulletin</h3>
-                  <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    Syncs Live to Citizen App
-                  </span>
-                </div>
-
-                <AdminLanguageSelector
-                  value={newNewsLanguage}
-                  onChange={setNewNewsLanguage}
-                  label="News Headline & Story Language"
-                  compact
-                />
-                
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    type="text"
-                    value={newNewsTitle}
-                    onChange={(e) => setNewNewsTitle(e.target.value)}
-                    placeholder="Enter breaking news headline (Telugu or English)..."
-                    className="flex-1 bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400"
-                  />
-                  <select
-                    value={newNewsCategory}
-                    onChange={(e) => setNewNewsCategory(e.target.value)}
-                    className="bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 cursor-pointer"
-                  >
-                    <option value="Mahabubnagar">Mahabubnagar</option>
-                    <option value="Hyderabad">Hyderabad</option>
-                    <option value="Telangana">Telangana State</option>
-                    <option value="Andhra Pradesh">Andhra Pradesh</option>
-                    <option value="Elections 2026">Elections 2026</option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#F8CD55] to-[#E3A336] hover:brightness-110 active:scale-95 text-black font-extrabold text-xs shadow-lg shadow-amber-500/20 cursor-pointer transition-all shrink-0 flex items-center justify-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-black" />
-                    <span>Publish News Live</span>
-                  </button>
-                </div>
-
-                <textarea
-                  rows={3}
-                  value={newNewsContent}
-                  onChange={(e) => setNewNewsContent(e.target.value)}
-                  placeholder="Enter full news story / article details (saved to MongoDB & shown on Read Full Story)..."
-                  className="w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 resize-none font-telugu"
-                />
-
-                {/* Cover Image Upload (S3) or Image URL */}
-                <div className="flex flex-col sm:flex-row items-center gap-2">
-                  <input
-                    type="url"
-                    value={newNewsImg}
-                    onChange={(e) => setNewNewsImg(e.target.value)}
-                    placeholder="News Image URL (or click Upload Image to store on AWS S3)..."
-                    className="flex-1 w-full bg-[#12121A] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-amber-400 font-mono"
-                  />
-                  <label className="px-4 py-2 rounded-xl bg-[#181824] hover:bg-[#222234] border border-[#2B2B3E] text-amber-300 text-xs font-bold cursor-pointer shrink-0">
-                    <span>{isUploadingAsset ? 'Uploading...' : '📷 Upload News Image'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) uploadAdminAsset(file, 'news', 'DOCUMENT', setNewNewsImg);
-                      }}
-                    />
-                  </label>
-                  {newNewsImg && (
-                    <img src={newNewsImg} alt="Preview" className="w-12 h-9 rounded-lg object-cover border border-amber-400/40 shrink-0" />
-                  )}
-                </div>
-
-                {/* 1-Click Quick Suggestions */}
-                <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                  <span className="text-[10px] text-gray-500 font-semibold mr-1">Quick Suggestions:</span>
-                  {[
-                    'మహబూబ్‌నగర్ జిల్లాలో కొత్త రహదారుల విస్తరణ పనులకు ఆమోదం',
-                    '2026 ఎన్నికల స్పెషల్: తాజా నియోజకవర్గ సర్వే ఫలితాలు',
-                    'యువతకు స్కిల్ డెవలప్‌మెంట్ సెంటర్ ప్రారంభం'
-                  ].map((sug, sIdx) => (
-                    <button
-                      key={sIdx}
-                      type="button"
-                      onClick={() => setNewNewsTitle(sug)}
-                      className="px-2.5 py-1 rounded-lg bg-[#181824] hover:bg-[#222234] border border-[#2A2A3C] text-gray-300 hover:text-amber-300 text-[10px] font-telugu transition-colors cursor-pointer"
-                    >
-                      + {sug}
-                    </button>
-                  ))}
-                </div>
-              </form>
-
-              {/* Active Published Stories Table */}
-              <div className="p-4 rounded-2xl bg-[#0E0E14] border border-[#222232] space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="font-extrabold text-sm text-white">Live News Feed Stream</h3>
-                  <span className="text-[10px] text-amber-400 font-bold">{newsFeed.length} Stories Active</span>
-                </div>
-                <div className="space-y-2">
-                  {newsFeed.map(item => (
-                    <div key={item.id} className="p-3 rounded-xl bg-[#12121A] border border-[#1E1E28] flex items-center justify-between text-xs hover:border-amber-500/30 transition-colors">
-                      <div className="pr-3">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold border border-amber-400/30 shrink-0">
-                            {item.category || item.tag}
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 text-[8.5px] font-bold border border-purple-400/30 shrink-0">
-                            {item.language === 'te' ? '🇮🇳 తెలుగు' : '🇬🇧 EN'}
-                          </span>
-                          <span className="font-telugu font-bold text-white text-xs">{item.title}</span>
-                        </div>
-                        <span className="text-[10px] text-gray-500 mt-0.5 block">{item.time} • {item.reads || (item.views + ' readers')}</span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingNewsItem({
-                              id: item.id,
-                              title: item.title || '',
-                              language: item.language === 'te' ? 'te' : 'en',
-                              category: item.category || 'Telangana',
-                              summary: item.summary || '',
-                              content: item.content || item.summary || '',
-                              img: item.img || ''
-                            })
-                          }
-                          className="p-1.5 rounded-lg text-gray-300 hover:text-amber-300 hover:bg-white/5 cursor-pointer"
-                          title="Edit News Article"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            deleteNewsItem(item.id);
-                            setNewsFeed(getPublishedNews());
-                            showToast('🗑️ News story removed from live feed');
-                          }}
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-red-400 hover:bg-white/5 cursor-pointer"
-                          title="Delete News Item"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+          {/* VIEW 5: LOCAL JOB OFFERS PUBLISHER */}
+          {activeTab === 'jobs' && (
+            <AdminJobOffersManager showToast={showToast} />
           )}
 
           {/* VIEW 6: SHOWS COMMAND CENTER (TALK SHOWS, FAN POLLS, EPISODES & CONTESTANTS) */}
@@ -4229,124 +3977,6 @@ export default function NowNineAdminDashboard({
         initialMode={liveStreamModalMode}
       />
 
-      {/* Quick Add News Modal */}
-      {isAddNewsQuickModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-lg w-full text-gray-900 shadow-2xl p-6 space-y-4 border border-gray-100">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
-                  <Newspaper className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-black text-base text-gray-900">Add Breaking News</h3>
-                  <p className="text-xs text-gray-500">Instantly publishes live to the Citizen Mobile App</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAddNewsQuickModalOpen(false)}
-                className="text-gray-400 hover:text-gray-700 p-1 font-bold text-lg cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickNewsSubmit} className="space-y-4">
-              <AdminLanguageSelector
-                value={quickNewsLanguage}
-                onChange={setQuickNewsLanguage}
-                label="News Language"
-                variant="light"
-                compact
-              />
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">
-                  News Headline ({quickNewsLanguage === 'te' ? 'తెలుగు' : 'English'}) *
-                </label>
-                <textarea
-                  rows={3}
-                  value={quickNewsTitle}
-                  onChange={(e) => setQuickNewsTitle(e.target.value)}
-                  placeholder="e.g. అల్మాస్‌గూడలో నూతన అభివృద్ధి పనులకు శంకుస్థాపన..."
-                  className="w-full bg-gray-50 border border-gray-200 focus:border-amber-400 rounded-xl p-3 text-xs text-gray-900 outline-none resize-none"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">
-                  Full Article Content (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={quickNewsContent}
-                  onChange={(e) => setQuickNewsContent(e.target.value)}
-                  placeholder="Full details shown when citizens tap Read Full Story..."
-                  className="w-full bg-gray-50 border border-gray-200 focus:border-amber-400 rounded-xl p-3 text-xs text-gray-900 outline-none resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">
-                  News Cover Image URL / Upload (S3)
-                </label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="url"
-                    value={quickNewsImg}
-                    onChange={(e) => setQuickNewsImg(e.target.value)}
-                    placeholder="Image URL (or Upload ->)"
-                    className="flex-1 bg-gray-50 border border-gray-200 focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-gray-900 outline-none font-mono"
-                  />
-                  <label className="px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-800 text-xs font-bold cursor-pointer shrink-0">
-                    <span>{isUploadingAsset ? 'Uploading...' : '📷 Upload'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) uploadAdminAsset(file, 'news', 'DOCUMENT', setQuickNewsImg);
-                      }}
-                    />
-                  </label>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">
-                  Constituency / Locality Tag
-                </label>
-                <input
-                  type="text"
-                  value={quickNewsCategory}
-                  onChange={(e) => setQuickNewsCategory(e.target.value)}
-                  placeholder="e.g. Almasguda / LB Nagar"
-                  className="w-full bg-gray-50 border border-gray-200 focus:border-amber-400 rounded-xl px-3 py-2 text-xs text-gray-900 outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setIsAddNewsQuickModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-[#F9C942] hover:bg-[#F5C754] text-black font-extrabold text-xs shadow-sm transition cursor-pointer"
-                >
-                  Publish Live 📰
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* Global Create Poll Question Modal */}
       {isAddQuestionModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
@@ -4618,122 +4248,6 @@ export default function NowNineAdminDashboard({
                   className="px-5 py-2 rounded-xl bg-[#F9C942] hover:bg-[#F5C754] text-black text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
                 >
                   {isSavingConstOptions ? 'Saving...' : 'Save Voting Options to Database'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Edit News Article Modal */}
-      {editingNewsItem && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4 animate-fadeIn">
-          <div className="bg-white rounded-3xl max-w-lg w-full text-gray-900 shadow-2xl p-6 space-y-4 border border-gray-200">
-            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
-              <h3 className="font-black text-base text-gray-900 flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-amber-600" />
-                <span>Edit News Article</span>
-              </h3>
-              <button
-                type="button"
-                onClick={() => setEditingNewsItem(null)}
-                className="text-gray-400 hover:text-gray-700 p-1 font-bold text-lg cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleSaveEditedNews} className="space-y-3">
-              <AdminLanguageSelector
-                value={editingNewsItem.language || 'en'}
-                onChange={(lang) => setEditingNewsItem((prev) => ({ ...prev, language: lang }))}
-                label="News Language"
-                variant="light"
-                compact
-              />
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Headline *</label>
-                <input
-                  type="text"
-                  value={editingNewsItem.title}
-                  onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, title: e.target.value }))}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-telugu"
-                  required
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Category</label>
-                  <select
-                    value={editingNewsItem.category}
-                    onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, category: e.target.value }))}
-                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs"
-                  >
-                    <option value="Mahabubnagar">Mahabubnagar</option>
-                    <option value="Hyderabad">Hyderabad</option>
-                    <option value="Telangana">Telangana State</option>
-                    <option value="Andhra Pradesh">Andhra Pradesh</option>
-                    <option value="Elections 2026">Elections 2026</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-gray-700 block mb-1">Image URL or Upload</label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="url"
-                      value={editingNewsItem.img}
-                      onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, img: e.target.value }))}
-                      className="flex-1 bg-gray-50 border border-gray-200 rounded-xl px-2.5 py-2 text-xs font-mono"
-                    />
-                    <label className="px-2.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold cursor-pointer shrink-0">
-                      <span>S3</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) {
-                            uploadAdminAsset(file, 'news', 'DOCUMENT', (url) =>
-                              setEditingNewsItem((prev) => ({ ...prev, img: url }))
-                            );
-                          }
-                        }}
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Summary</label>
-                <input
-                  type="text"
-                  value={editingNewsItem.summary}
-                  onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, summary: e.target.value }))}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-telugu"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-gray-700 block mb-1">Full Article Content</label>
-                <textarea
-                  rows={4}
-                  value={editingNewsItem.content}
-                  onChange={(e) => setEditingNewsItem((prev) => ({ ...prev, content: e.target.value }))}
-                  className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs font-telugu resize-none"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-                <button
-                  type="button"
-                  onClick={() => setEditingNewsItem(null)}
-                  className="px-4 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-[#F9C942] hover:bg-[#F5C754] text-black text-xs font-extrabold shadow-sm cursor-pointer"
-                >
-                  Save Changes
                 </button>
               </div>
             </form>

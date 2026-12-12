@@ -8,6 +8,7 @@ import { Category } from '../models/Category.js';
 import { Show } from '../models/Show.js';
 import { ShowEpisode } from '../models/ShowEpisode.js';
 import { ShowEpisodePoll } from '../models/ShowEpisodePoll.js';
+import { JobOffer } from '../models/JobOffer.js';
 import { ensureConstituenciesSeeded } from '../controllers/constituency.controller.js';
 
 export async function ensureBootstrapData() {
@@ -123,6 +124,69 @@ export async function ensureBootstrapData() {
           }).catch(() => {});
         }
       }
+    }
+
+    // 3c. Seed sample Local Job Offers in non-test environments if collection is empty
+    if (process.env.NODE_ENV !== 'test' && (await JobOffer.estimatedDocumentCount()) === 0) {
+      await JobOffer.insertMany([
+        {
+          title: 'District Field Coordinator & Data Analyst',
+          role: 'Office / Admin',
+          companyName: 'Now9 Regional Operations',
+          description: 'Manage constituency survey volunteers and verify daily field reports across Telangana districts. Basic Excel & smartphone skills required.',
+          salary: '₹22,000 - ₹28,000 / month',
+          salaryMin: 22000,
+          location: 'Hyderabad, Telangana',
+          state: 'Telangana',
+          jobType: 'FULL_TIME',
+          workMode: 'HYBRID',
+          contactPerson: 'HR Desk',
+          contactPhone: '+91 90000 11223',
+          contactEmail: 'jobs@now9.in',
+          applyLink: '',
+          photoUrl: '',
+          language: 'en',
+          isActive: true
+        },
+        {
+          title: 'డెలివరీ మరియు లాజిస్టిక్స్ పార్ట్‌నర్ (Local Delivery)',
+          role: 'Delivery / Logistics',
+          companyName: 'Coastal Quick Express',
+          description: 'విజయవాడ మరియు గుంటూరు ప్రాంతాలలో పార్సెల్ డెలివరీ ఉద్యోగాలు. ద్విచక్ర వాహనం మరియు డ్రైవింగ్ లైసెన్స్ తప్పనిసరి.',
+          salary: '₹18,000 - ₹24,000 / month',
+          salaryMin: 18000,
+          location: 'Vijayawada, Andhra Pradesh',
+          state: 'Andhra Pradesh',
+          jobType: 'FULL_TIME',
+          workMode: 'ON_SITE',
+          contactPerson: 'Ramesh',
+          contactPhone: '+91 98480 33445',
+          contactEmail: '',
+          applyLink: '',
+          photoUrl: '',
+          language: 'te',
+          isActive: true
+        },
+        {
+          title: 'Junior React & Web Support Trainee',
+          role: 'IT / Software',
+          companyName: 'Deccan Digital Tech',
+          description: 'Work from home internship-to-full-time opportunity for fresh graduates in AP & TS building modern web interfaces.',
+          salary: '₹15,000 / month Stipend',
+          salaryMin: 15000,
+          location: 'Work From Home (AP & TS)',
+          state: 'Telangana',
+          jobType: 'INTERNSHIP',
+          workMode: 'REMOTE',
+          contactPerson: 'Tech Hiring',
+          contactPhone: '+91 91234 56789',
+          contactEmail: 'careers@deccandigital.example',
+          applyLink: 'https://example.com/apply-junior-web',
+          photoUrl: '',
+          language: 'en',
+          isActive: true
+        }
+      ]).catch(() => {});
     }
 
     // 4. Ensure at least one SUPER_ADMIN exists in production/development so Admin Panel is accessible

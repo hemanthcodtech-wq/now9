@@ -44,13 +44,15 @@ import {
   Camera,
   Upload,
   MoreHorizontal,
-  Tv
+  Tv,
+  Briefcase
 } from 'lucide-react';
 import InstagramVideoUploadModal from './InstagramVideoUploadModal';
 import InstagramSocialPlatform from './InstagramSocialPlatform';
 import ScheduledStreamsCarousel from './ScheduledStreamsCarousel';
 import CitizenConstituencySurveysWidget from './CitizenConstituencySurveysWidget';
 import CitizenShowsScreen from './CitizenShowsScreen';
+import CitizenJobsScreen from './CitizenJobsScreen';
 import { getLanguageMeta, getLocalizedText } from '../utils/languageUtils';
 import { 
   getCommonTalksVideos, 
@@ -190,11 +192,11 @@ export function PhoneStatusBar() {
   return null;
 }
 
-// Bottom Navigation Bar (Home, News, Live, Shorts)
+// Bottom Navigation Bar (Home, Jobs, Live, Shorts)
 export function BottomNavBar({ activeTab = 'home', onTabChange = () => {} }) {
   const tabs = [
     { id: 'home', label: 'Home', icon: Home },
-    { id: 'news', label: 'News', icon: Newspaper },
+    { id: 'jobs', label: 'Jobs', icon: Briefcase },
     { id: 'live-debates', label: 'Live', icon: Radio },
     { id: 'short-videos', label: 'Shorts', icon: Video },
   ];
@@ -204,7 +206,7 @@ export function BottomNavBar({ activeTab = 'home', onTabChange = () => {} }) {
       <div className="w-full max-w-md flex items-center justify-around">
       {tabs.map((tab) => {
         const Icon = tab.icon;
-        const isActive = activeTab === tab.id;
+        const isActive = activeTab === tab.id || (tab.id === 'jobs' && activeTab === 'news');
         return (
           <button
             key={tab.id}
@@ -914,7 +916,7 @@ export function Screen1Splash({ onGetStarted, onNavigate = null }) {
         <div className="w-full px-3 py-2 flex items-center justify-around text-center border-t border-b border-white/5 bg-[#101014]/80">
           {[
             { label: 'Live On', icon: '🎙️', id: 'live-debates' },
-            { label: 'News', icon: '📰', id: 'news' },
+            { label: 'Jobs', icon: '💼', id: 'jobs' },
             { label: 'Common People', icon: '👥', id: 'common-people' },
             { label: 'Shows', icon: '📺', id: 'shows' },
           ].map((item, idx) => (
@@ -1492,7 +1494,7 @@ export function Screen2Home({
               <div className="py-3 space-y-1">
                 {[
                   { label: 'Political Survey', icon: FileText, target: 'survey', color: 'text-amber-400' },
-                  { label: 'NowNine News', icon: Newspaper, target: 'news', color: 'text-[#F5C754]' },
+                  { label: 'Local Jobs', icon: Briefcase, target: 'jobs', color: 'text-[#F5C754]' },
                   { label: 'Live On', icon: Radio, target: 'live-debates', color: 'text-red-400' },
                   { label: 'Shows', icon: Tv, target: 'shows', color: 'text-amber-400' },
                   { label: 'Common People', icon: Users, target: 'common-people', color: 'text-emerald-400' },
@@ -1824,20 +1826,20 @@ export function Screen2Home({
                 </p>
               </button>
 
-              {/* Tile 2: News */}
+              {/* Tile 2: Local Jobs */}
               <button 
                 type="button"
-                onClick={() => onNavigate('news')}
+                onClick={() => onNavigate('jobs')}
                 className="p-3.5 sm:p-4 rounded-2xl bg-[#0C1421] border border-[#1B2A41] hover:border-[#F5C754]/60 cursor-pointer transition-all duration-200 flex flex-col items-center justify-center text-center group active:scale-[0.98] shadow-md shadow-black/40"
               >
                 <div className="w-12 h-12 rounded-full border-2 border-[#F5C754] flex items-center justify-center text-[#F5C754] mb-2 bg-[#F5C754]/10 group-hover:scale-105 transition-transform shadow-inner">
-                  <Newspaper className="w-5 h-5 text-[#F5C754]" />
+                  <Briefcase className="w-5 h-5 text-[#F5C754]" />
                 </div>
                 <h3 className="font-black text-[14px] sm:text-[15px] text-white leading-snug tracking-tight">
-                  News
+                  Jobs
                 </h3>
                 <p className="text-[10px] text-slate-300 mt-1 font-medium tracking-normal">
-                  Breaking • State • Local
+                  Full-Time • Local • Remote
                 </p>
               </button>
 
@@ -4728,283 +4730,15 @@ export function Screen9LiveDebateDetail({ onBack, onNavigate = null }) {
   );
 }
 
-// 10. SCREEN NEWS: 24/7 VERIFIED NEWS SCREEN
+// 10. SCREEN JOBS: LOCAL JOB OFFERS & CITIZEN OPPORTUNITY PORTAL
 export function ScreenNews({ onBack, onNavigate }) {
-  const [activeCategory, setActiveCategory] = useState('All');
-  const [langFilter, setLangFilter] = useState('all'); // 'all' | 'en' | 'te'
-  const [toastMessage, setToastMessage] = useState(null);
-  const [newsList, setNewsList] = useState(() => getPublishedNews());
-  const [selectedArticle, setSelectedArticle] = useState(null);
-
-  useEffect(() => {
-    const unsub = subscribeNews((updated) => {
-      setNewsList(updated);
-    });
-    return unsub;
-  }, []);
-
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 2500);
-  };
-
-  const categories = ['All', 'Politics', 'Telangana', 'Andhra Pradesh', 'Mahabubnagar', 'Hyderabad'];
-
-  const filteredNews = newsList.filter(item => {
-    const itemLang = getLanguageMeta(item.language, item.title).code;
-    if (langFilter !== 'all' && itemLang !== langFilter) return false;
-    if (activeCategory === 'All') return true;
-    if (activeCategory === 'Politics') return (item.tag === 'Breaking' || item.category === 'Elections 2026' || item.category === 'State Politics');
-    if (activeCategory === 'Telangana') return (item.category === 'Telangana' || item.title.includes('తెలంగాణ'));
-    if (activeCategory === 'Andhra Pradesh') return (item.category === 'Andhra Pradesh' || item.title.includes('ఏపీ') || item.title.includes('ఆంధ్ర'));
-    if (activeCategory === 'Mahabubnagar') return (item.category === 'Mahabubnagar' || item.title.includes('మహబూబ్‌నగర్'));
-    if (activeCategory === 'Hyderabad') return (item.category === 'Hyderabad' || item.title.includes('హైదరాబాద్'));
-    return item.category?.toLowerCase() === activeCategory.toLowerCase();
-  });
-
   return (
-    <div className="relative w-full h-full flex flex-col justify-between overflow-hidden bg-[#0A0A0D] text-white min-h-0">
-      <PhoneStatusBar />
-
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="absolute top-7 left-4 right-4 z-50 bg-[#1F1A10] border border-amber-400/80 text-amber-300 px-3 py-1.5 rounded-full text-[10px] font-bold text-center shadow-lg animate-fadeIn flex items-center justify-center gap-1.5">
-          <span>{toastMessage}</span>
-        </div>
-      )}
-
-      {/* Header */}
-      <div className="px-3 py-2 flex items-center justify-between border-b border-[#1C1C22] bg-[#0E0E12] shrink-0">
-        <div className="flex items-center gap-2">
-          <button 
-            type="button" 
-            onClick={() => {
-              if (selectedArticle) {
-                setSelectedArticle(null);
-              } else if (onBack) {
-                onBack();
-              } else {
-                onNavigate('home');
-              }
-            }} 
-            className="p-1 text-gray-300 hover:text-white rounded-lg hover:bg-[#1A1A22] transition-colors cursor-pointer"
-            title="Go Back"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <div>
-            <h2 className="text-xs font-extrabold text-white leading-tight flex items-center gap-1.5">
-              <span>{selectedArticle ? 'Full News Story' : 'NowNine News'}</span>
-              <span className="text-[9px] text-[#F5C754] font-bold">వార్తలు</span>
-            </h2>
-            <p className="text-[8px] text-gray-400 leading-none mt-0.5">
-              {selectedArticle ? `${selectedArticle.category || 'Regional'} • ${selectedArticle.source || 'NowNine Desk'}` : 'Breaking • State • Local'}
-            </p>
-          </div>
-        </div>
-
-        <span className="px-2 py-0.5 rounded-full bg-red-600/20 border border-red-500/40 text-red-400 text-[8px] font-black flex items-center gap-1 uppercase tracking-wider">
-          <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse"></span>
-          <span>Live 24/7</span>
-        </span>
-      </div>
-
-      {/* Breaking Flash Ticker */}
-      <div className="px-3 py-1.5 bg-gradient-to-r from-red-950/60 via-[#181116] to-[#0A0A0D] border-b border-red-900/30 flex items-center gap-2 shrink-0">
-        <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-black text-[7.5px] uppercase tracking-wider shrink-0">
-          BREAKING
-        </span>
-        <p className="text-[8.5px] text-gray-200 font-medium truncate font-telugu">
-          {newsList[0]?.title || '2026 ఎన్నికల సర్వే: తాజా ప్రజాతీర్పు గణాంకాలు వెల్లడి...'}
-        </p>
-      </div>
-
-      {selectedArticle ? (
-        <div className="flex-1 min-h-0 px-3 py-3 overflow-y-auto phone-scroll touch-pan-y space-y-3 pb-6">
-          <div className="rounded-2xl overflow-hidden border border-[#1E293B] bg-[#11141E]">
-            <div className="relative h-36 w-full bg-black">
-              <img
-                src={selectedArticle.img || '/assets/news_debate_studio.jpg'}
-                alt={selectedArticle.title}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#11141E] via-black/30 to-transparent" />
-              <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
-                <span className={`text-[8px] font-extrabold px-2 py-0.5 rounded-full border ${selectedArticle.tagColor || 'bg-amber-500/20 text-amber-300 border-amber-400/30'}`}>
-                  {selectedArticle.tag}
-                </span>
-                {selectedArticle.category && (
-                  <span className="text-[8px] font-bold px-2 py-0.5 rounded-full bg-black/70 text-gray-200 border border-white/15">
-                    {selectedArticle.category}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="p-3.5 space-y-3">
-              <div className="flex items-center justify-between text-[8.5px] text-gray-400 font-mono">
-                <span className="text-amber-300 font-bold">{selectedArticle.source || 'NowNine Political Desk'}</span>
-                <span>{selectedArticle.time} • {selectedArticle.reads}</span>
-              </div>
-
-              <h1 className={`text-sm font-black text-white leading-snug ${getLanguageMeta(selectedArticle.language, selectedArticle.title).isTelugu ? 'font-telugu' : ''}`}>
-                {selectedArticle.title}
-              </h1>
-
-              {(selectedArticle.district || selectedArticle.state) && (
-                <div className="flex items-center gap-1 text-[9px] text-sky-300">
-                  <MapPin className="w-3 h-3 shrink-0" />
-                  <span>{[selectedArticle.district, selectedArticle.state].filter(Boolean).join(', ')}</span>
-                </div>
-              )}
-
-              <div className={`pt-2 border-t border-[#1C2638] space-y-2.5 text-[10.5px] text-gray-200 leading-relaxed ${getLanguageMeta(selectedArticle.language, selectedArticle.content || selectedArticle.title).isTelugu ? 'font-telugu' : ''}`}>
-                <p>{selectedArticle.content || selectedArticle.summary}</p>
-                {selectedArticle.content && selectedArticle.summary && selectedArticle.content !== selectedArticle.summary && (
-                  <p className="text-gray-300">{selectedArticle.summary}</p>
-                )}
-              </div>
-
-              <div className="pt-3 border-t border-[#1C2638] flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedArticle(null)}
-                  className="flex-1 py-2 px-3 rounded-xl bg-[#181C2A] hover:bg-[#22283B] border border-[#2B354D] text-gray-200 text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                  <span>{getLanguageMeta(selectedArticle.language, selectedArticle.title).isTelugu ? 'అన్ని వార్తలు' : 'All Stories'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const shareText = `${selectedArticle.title}\n\n${selectedArticle.summary || ''}`;
-                    if (navigator.share) {
-                      navigator.share({ title: selectedArticle.title, text: shareText }).catch(() => {});
-                    } else if (navigator.clipboard) {
-                      navigator.clipboard.writeText(shareText).catch(() => {});
-                    }
-                    showToast('🔗 Story link & summary copied!');
-                  }}
-                  className="py-2 px-3 rounded-xl bg-[#F5C754] hover:brightness-110 text-black text-[10px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Share2 className="w-3.5 h-3.5" />
-                  <span>Share</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* Filter Categories & Language Filter */}
-          <div className="px-3 py-2 border-b border-[#1A1A22] bg-[#0A0A0D] space-y-1.5 shrink-0">
-            <div className="flex items-center gap-1.5 overflow-x-auto phone-scroll">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setActiveCategory(cat)}
-                  className={`px-2.5 py-1 rounded-full text-[9px] font-bold shrink-0 transition-all cursor-pointer ${
-                    activeCategory === cat
-                      ? 'bg-[#F5C754] text-black font-extrabold shadow-xs'
-                      : 'bg-[#16161D] text-gray-400 border border-[#23232C] hover:text-white'
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-[8px] text-gray-400 font-bold">Language:</span>
-              {[
-                { id: 'all', label: 'All' },
-                { id: 'en', label: '🇬🇧 English' },
-                { id: 'te', label: '🇮🇳 తెలుగు' }
-              ].map((lf) => (
-                <button
-                  key={lf.id}
-                  type="button"
-                  onClick={() => setLangFilter(lf.id)}
-                  className={`px-2 py-0.5 rounded-full text-[8px] font-bold cursor-pointer ${
-                    langFilter === lf.id
-                      ? 'bg-purple-500 text-white'
-                      : 'bg-[#16161D] text-gray-400 border border-[#23232C]'
-                  }`}
-                >
-                  {lf.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* News Feed List */}
-          <div className="flex-1 min-h-0 px-3 py-2.5 overflow-y-auto phone-scroll touch-pan-y space-y-2.5 pb-6">
-            {filteredNews.map((news) => {
-              const nLang = getLanguageMeta(news.language, news.title);
-              return (
-              <div
-                key={news.id}
-                onClick={() => {
-                  const nextViews = (news.views || 0) + 1;
-                  const openedArticle = {
-                    ...news,
-                    views: nextViews,
-                    reads: `${nextViews} readers`
-                  };
-                  setSelectedArticle(openedArticle);
-                  setNewsList((prev) => prev.map((n) => (n.id === news.id ? openedArticle : n)));
-                  if (news.id && String(news.id).length > 10) {
-                    publicService.markNewsRead(news.id).catch(() => {});
-                  }
-                  recordCustomerActivity({
-                    type: 'news',
-                    title: 'News Article Read',
-                    detail: `Citizen opened news: "${news.title}"`,
-                    location: `${news.category || 'Regional'} News`,
-                    icon: '📰',
-                    badgeColor: 'blue',
-                    badgeText: news.tag || 'News Read'
-                  });
-                }}
-                className="p-2.5 rounded-2xl bg-[#11141E] border border-[#1E293B] hover:border-[#F5C754]/50 cursor-pointer transition-all space-y-2 group shadow-sm active:scale-[0.99]"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className={`text-[7.5px] font-extrabold px-1.5 py-0.5 rounded-full border ${news.tagColor}`}>
-                      {news.tag}
-                    </span>
-                    <span className="text-[7px] font-bold px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300">
-                      {nLang.flag} {nLang.short}
-                    </span>
-                  </div>
-                  <span className="text-[7.5px] text-gray-400 font-mono">
-                    {news.time} • {news.reads}
-                  </span>
-                </div>
-
-                <h3 className={`text-[12px] font-bold text-white group-hover:text-[#F5C754] transition-colors leading-snug ${nLang.isTelugu ? 'font-telugu' : ''}`}>
-                  {news.title}
-                </h3>
-
-                <p className={`text-[9px] text-gray-300 leading-relaxed line-clamp-2 ${nLang.isTelugu ? 'font-telugu' : ''}`}>
-                  {news.summary}
-                </p>
-
-                <div className="flex items-center justify-between pt-1 border-t border-[#1C2638] text-[8px] text-gray-400">
-                  <span className="font-medium text-amber-300/80">{news.source}</span>
-                  <span className="font-bold text-[#F5C754] flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
-                    {nLang.isTelugu ? 'పూర్తి కథనం చదవండి →' : 'Read Full Story →'}
-                  </span>
-                </div>
-              </div>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      <BottomNavBar activeTab="news" onTabChange={onNavigate || onBack} />
-    </div>
+    <CitizenJobsScreen
+      onBack={onBack}
+      onNavigate={onNavigate}
+      PhoneStatusBar={PhoneStatusBar}
+      BottomNavBar={BottomNavBar}
+    />
   );
 }
 

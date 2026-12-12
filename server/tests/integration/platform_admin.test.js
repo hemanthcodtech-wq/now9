@@ -875,4 +875,91 @@ describe('Integration: NOW 9 Domain Modules, Admin Analytics, Exports & Health',
     expect(listRes.body.data.shows.length).toBeGreaterThanOrEqual(2);
     expect(listRes.body.data.myVotes[pollId]).toBe('opt_a');
   });
+
+  it('manages Local Job Offers lifecycle: create, filter, sort, paginate, update, view count & delete', async () => {
+    const job1Res = await request(app)
+      .post('/api/v1/jobs')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'Digital Marketing Executive',
+        role: 'Marketing',
+        companyName: 'Amaravati Tech Solutions',
+        description: 'Manage local social campaigns across AP constituencies.',
+        salary: '28,000 / month',
+        location: 'Vijayawada',
+        state: 'Andhra Pradesh',
+        jobType: 'FULL_TIME',
+        workMode: 'HYBRID',
+        contactPerson: 'Srinivas Rao',
+        contactPhone: '+91 9848011223',
+        contactEmail: 'hr@amaravatitech.in',
+        applyLink: 'https://amaravatitech.in/apply',
+        photoUrl: 'https://cdn.example.com/job-poster.jpg',
+        language: 'en'
+      });
+    expect(job1Res.status).toBe(201);
+    expect(job1Res.body.data.salaryMin).toBe(28000);
+    const job1Id = job1Res.body.data.id;
+
+    const job2Res = await request(app)
+      .post('/api/v1/jobs')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        title: 'ఫీల్డ్ రిపోర్టర్ ఉద్యోగం',
+        role: 'Field Reporter',
+        companyName: 'Now9 Regional Bureau',
+        description: 'మండల స్థాయిలో స్థానిక వార్తలు & వీడియో కవరేజ్.',
+        salary: '18,000 / month',
+        location: 'Karimnagar',
+        state: 'Telangana',
+        jobType: 'PART_TIME',
+        workMode: 'ON_SITE',
+        contactPhone: '+91 9000012345',
+        language: 'te'
+      });
+    expect(job2Res.status).toBe(201);
+    const job2Id = job2Res.body.data.id;
+
+    // Filter by jobType=PART_TIME & language=te
+    const teFilterRes = await request(app).get('/api/v1/jobs?jobType=PART_TIME&language=te');
+    expect(teFilterRes.status).toBe(200);
+    expect(teFilterRes.body.data.length).toBe(1);
+    expect(teFilterRes.body.data[0].id).toBe(job2Id);
+
+    // Sort by salary_high with pagination limit=1
+    const page1Res = await request(app).get('/api/v1/jobs?sortBy=salary_high&page=1&limit=1');
+    expect(page1Res.status).toBe(200);
+    expect(page1Res.body.data[0].id).toBe(job1Id);
+    expect(page1Res.body.meta.total).toBeGreaterThanOrEqual(2);
+    expect(page1Res.body.meta.hasNextPage).toBe(true);
+
+    // Track view increment
+    const viewRes = await request(app).post(`/api/v1/jobs/${job1Id}/view`);
+    expect(viewRes.status).toBe(200);
+    expect(viewRes.body.data.views).toBe(1);
+
+    // Admin updates salary & pauses job
+    const patchRes = await request(app)
+      .patch(`/api/v1/jobs/${job1Id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ salary: '35,000 / month', isActive: false });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.salaryMin).toBe(35000);
+    expect(patchRes.body.data.isActive).toBe(false);
+
+    // Public list hides paused job, admin list with includeInactive=true returns it
+    const publicActiveRes = await request(app).get('/api/v1/jobs');
+    expect(publicActiveRes.body.data.some((j) => j.id === job1Id)).toBe(false);
+
+    const adminAllRes = await request(app)
+      .get('/api/v1/jobs?includeInactive=true')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminAllRes.body.data.some((j) => j.id === job1Id)).toBe(true);
+
+    // Admin deletes job2
+    const delRes = await request(app)
+      .delete(`/api/v1/jobs/${job2Id}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(delRes.status).toBe(200);
+  });
 });

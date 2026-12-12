@@ -140,6 +140,30 @@ export const publicService = {
     return res;
   },
 
+  listJobs: (params = {}) => {
+    const clean = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    );
+    const qs = new URLSearchParams(clean).toString();
+    return api.get(`/jobs${qs ? `?${qs}` : ''}`, { noCache: true });
+  },
+  createJob: async (payload) => {
+    const res = await api.post('/jobs', payload);
+    invalidateApiGetCache('/jobs');
+    return res;
+  },
+  updateJob: async (id, payload) => {
+    const res = await api.patch(`/jobs/${id}`, payload);
+    invalidateApiGetCache('/jobs');
+    return res;
+  },
+  deleteJob: async (id) => {
+    const res = await api.del(`/jobs/${id}`);
+    invalidateApiGetCache('/jobs');
+    return res;
+  },
+  trackJobView: (id) => api.post(`/jobs/${id}/view`, {}),
+
   listNotifications: () => api.get('/notifications'),
   markAllNotificationsRead: () => api.patch('/notifications/read-all', {})
 };

@@ -243,6 +243,7 @@ export default function NowNineUnifiedApp() {
         );
       case 'live-debates':
         return <Screen4LiveDebates onBack={() => handleNav('home')} onSelectDebate={() => handleNav('debate-detail')} onNavigate={handleNav} />;
+      case 'jobs':
       case 'news':
         return <ScreenNews onBack={() => handleNav('home')} onNavigate={handleNav} />;
       case 'short-videos':

@@ -7,6 +7,7 @@ import { Vote } from '../models/Vote.js';
 import { Ballot } from '../models/Ballot.js';
 import { Category } from '../models/Category.js';
 import { NewsItem } from '../models/NewsItem.js';
+import { JobOffer } from '../models/JobOffer.js';
 import { VideoReel } from '../models/VideoReel.js';
 import { Broadcast } from '../models/Broadcast.js';
 import { AuditLog } from '../models/AuditLog.js';
@@ -35,6 +36,7 @@ async function computeDashboardSummary(dateFilter) {
     totalBallots,
     totalCategories,
     totalNews,
+    totalJobs,
     totalVideos,
     totalBroadcasts,
     recentRegistrations,
@@ -58,6 +60,7 @@ async function computeDashboardSummary(dateFilter) {
     Ballot.countDocuments(createdMatch),
     Category.countDocuments({ active: true }),
     NewsItem.countDocuments(),
+    JobOffer.countDocuments({ isActive: true }),
     VideoReel.countDocuments(),
     Broadcast.countDocuments(),
     User.find().sort({ createdAt: -1 }).limit(5).select('fullName email mobileNumber role accountStatus createdAt').lean(),
@@ -111,6 +114,7 @@ async function computeDashboardSummary(dateFilter) {
       totalParticipation: completedResponses + totalVotes + totalBallots,
       totalCategories,
       totalNews,
+      totalJobs,
       totalVideos,
       totalBroadcasts
     },

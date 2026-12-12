@@ -23,6 +23,11 @@ export function useSocketSync({ isAdmin = false } = {}) {
       invalidateFetchCache('now9:news');
       syncNewsFromServer();
     };
+    const onJobs = (payload) => {
+      invalidateApiGetCache('/jobs');
+      invalidateFetchCache('now9:jobs');
+      window.dispatchEvent(new CustomEvent('now9_jobs_updated', { detail: payload || {} }));
+    };
     const onBoss = () => {
       invalidateApiGetCache('/boss');
       invalidateFetchCache('now9:boss');
@@ -62,6 +67,7 @@ export function useSocketSync({ isAdmin = false } = {}) {
 
     socket.on('broadcast:updated', onBroadcast);
     socket.on('news:published', onNews);
+    socket.on('jobs:updated', onJobs);
     socket.on('boss:updated', onBoss);
     socket.on('shows:updated', onShows);
     socket.on('shows:poll-voted', onShows);
@@ -77,6 +83,7 @@ export function useSocketSync({ isAdmin = false } = {}) {
     return () => {
       socket.off('broadcast:updated', onBroadcast);
       socket.off('news:published', onNews);
+      socket.off('jobs:updated', onJobs);
       socket.off('boss:updated', onBoss);
       socket.off('shows:updated', onShows);
       socket.off('shows:poll-voted', onShows);

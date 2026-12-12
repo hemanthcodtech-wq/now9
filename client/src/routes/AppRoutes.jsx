@@ -84,6 +84,10 @@ export default function AppRoutes() {
   return (
     <Suspense fallback={<RouteLoader />}>
       <Routes>
+        {/* Redirect legacy /admin/news route completely to /admin/jobs */}
+        <Route path="/admin/news" element={<Navigate to={ROUTES.ADMIN_JOBS} replace />} />
+        <Route path="/admin/news/*" element={<Navigate to={ROUTES.ADMIN_JOBS} replace />} />
+
         {/* Full-screen Lazy-Loaded Admin Command Center */}
         <Route
           path={`${ROUTES.ADMIN}/*`}
@@ -153,7 +157,7 @@ export default function AppRoutes() {
             }
           />
           <Route
-            path={ROUTES.NEWS}
+            path={ROUTES.JOBS}
             element={
               <ScreenNews
                 onBack={() => handleNav('home')}
@@ -161,6 +165,7 @@ export default function AppRoutes() {
               />
             }
           />
+          <Route path="/news" element={<Navigate to={ROUTES.JOBS} replace />} />
           <Route
             path={ROUTES.SHORT_VIDEOS}
             element={

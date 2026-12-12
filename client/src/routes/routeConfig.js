@@ -6,7 +6,8 @@ export const ROUTES = Object.freeze({
   SURVEY: '/survey',
   LIVE_DEBATES: '/live-debates',
   DEBATE_DETAIL: '/debate-detail',
-  NEWS: '/news',
+  JOBS: '/jobs',
+  NEWS: '/jobs',
   SHORT_VIDEOS: '/short-videos',
   VIDEO_PLAYER: '/video-player',
   COMMON_PEOPLE: '/common-people',
@@ -17,7 +18,8 @@ export const ROUTES = Object.freeze({
   ADMIN_LIVE_BROADCAST: '/admin/live-broadcast',
   ADMIN_STREAM_RECORDINGS: '/admin/stream-recordings',
   ADMIN_CONSTITUTIONAL_SURVEYS: '/admin/constitutional-surveys',
-  ADMIN_NEWS: '/admin/news',
+  ADMIN_JOBS: '/admin/jobs',
+  ADMIN_NEWS: '/admin/jobs',
   ADMIN_VIDEOS: '/admin/videos',
   ADMIN_POLLS: '/admin/polls',
   ADMIN_USERS: '/admin/users',
@@ -32,7 +34,7 @@ export const ADMIN_TAB_TO_ROUTE = Object.freeze({
   'live-broadcast': ROUTES.ADMIN_LIVE_BROADCAST,
   'stream-recordings': ROUTES.ADMIN_STREAM_RECORDINGS,
   'constitutional-surveys': ROUTES.ADMIN_CONSTITUTIONAL_SURVEYS,
-  news: ROUTES.ADMIN_NEWS,
+  jobs: ROUTES.ADMIN_JOBS,
   'live-debates': ROUTES.ADMIN_VIDEOS,
   surveys: ROUTES.ADMIN_POLLS,
   'customer-tasks': ROUTES.ADMIN_USERS,
@@ -44,6 +46,9 @@ export const ADMIN_TAB_TO_ROUTE = Object.freeze({
 
 export function resolveAdminTabFromPath(pathname = '') {
   const clean = String(pathname).toLowerCase().replace(/\/+$/, '');
+  if (clean === '/admin/news' || clean.startsWith('/admin/news/')) {
+    return 'jobs';
+  }
   const entry = Object.entries(ADMIN_TAB_TO_ROUTE).find(([, route]) => clean === route || clean.startsWith(`${route}/`));
   return entry ? entry[0] : 'overview';
 }
@@ -55,7 +60,8 @@ export const SCREEN_TO_ROUTE = Object.freeze({
   survey: ROUTES.SURVEY,
   'live-debates': ROUTES.LIVE_DEBATES,
   'debate-detail': ROUTES.DEBATE_DETAIL,
-  news: ROUTES.NEWS,
+  jobs: ROUTES.JOBS,
+  news: ROUTES.JOBS,
   'short-videos': ROUTES.SHORT_VIDEOS,
   'video-player': ROUTES.VIDEO_PLAYER,
   'common-people': ROUTES.COMMON_PEOPLE,

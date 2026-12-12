@@ -145,7 +145,7 @@ export default function CitizenConstituencySurveysWidget({
     try {
       setSubmitting(true);
       await surveyService.submitResponse(activeSurvey._id, {
-        constituencyKey,
+        constituencyKey: constituencyKey || 'all-locations',
         location: {
           district: currentLocation?.district || '',
           state: currentLocation?.state || '',

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ClipboardList,
@@ -21,7 +21,8 @@ import {
   Flag,
   FileText,
   Sparkles,
-  ChevronLeft
+  ChevronLeft,
+  Calendar
 } from 'lucide-react';
 import { surveyService } from '../services/surveyService';
 import { constituencyService } from '../services/constituencyService';
@@ -94,11 +95,46 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Add New Constituency Inline Panel State
+  const [showAddConstituency, setShowAddConstituency] = useState(false);
+  const [newConstName, setNewConstName] = useState('');
+  const [newConstTeluguName, setNewConstTeluguName] = useState('');
+  const [newConstState, setNewConstState] = useState('Telangana');
+  const [newConstDistrict, setNewConstDistrict] = useState('');
+  const [newConstCode, setNewConstCode] = useState('');
+  const [newConstLocality, setNewConstLocality] = useState('');
+  const [isAddingConstituency, setIsAddingConstituency] = useState(false);
+
+  const startDateInputRef = useRef(null);
+  const endDateInputRef = useRef(null);
+
+  const openNativeDateTimePicker = (inputEl) => {
+    if (!inputEl) return;
+    try {
+      if (typeof inputEl.showPicker === 'function') {
+        inputEl.showPicker();
+      } else {
+        inputEl.focus();
+        inputEl.click();
+      }
+    } catch {
+      inputEl.focus();
+    }
+  };
+
   // Analytics & Decision State
   const [analyticsData, setAnalyticsData] = useState(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [decisionInput, setDecisionInput] = useState('');
   const [savingDecision, setSavingDecision] = useState(false);
+
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
+
+  const constituenciesLoadedRef = useRef(false);
+  const initializedRouteKeyRef = useRef('');
 
   const createEmptyQuestion = () => ({
     questionId: `q_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -120,25 +156,32 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
           limit: 100,
           ...(statusTab === 'ACTIVE' ? { activeState: 'active' } : statusTab === 'INACTIVE' ? { activeState: 'inactive' } : {})
         }),
-        constituencies.length > 0 ? Promise.resolve(null) : constituencyService.list(),
+        constituenciesLoadedRef.current ? Promise.resolve(null) : constituencyService.list(),
         surveyService.listTemplates()
       ]);
       if (Array.isArray(sRes?.data)) setSurveys(sRes.data);
-      if (Array.isArray(cRes?.data)) setConstituencies(cRes.data);
+      if (Array.isArray(cRes?.data)) {
+        setConstituencies(cRes.data);
+        constituenciesLoadedRef.current = true;
+      }
       if (Array.isArray(tRes?.data)) setTemplates(tRes.data);
     } catch (err) {
-      showToast(`⚠️ Failed loading surveys: ${err.message}`);
+      showToastRef.current(`⚠️ Failed loading surveys: ${err.message}`);
     } finally {
       setLoading(false);
     }
-  }, [statusTab, constituencies.length, showToast]);
+  }, [statusTab]);
 
   useEffect(() => {
     loadAllData();
   }, [loadAllData]);
 
-  // Synchronize workspace state cleanly whenever URL sub-route changes
+  // Synchronize workspace state cleanly ONLY when URL sub-route actually changes (never wipe form on parent re-renders)
   useEffect(() => {
+    const routeKey = `${routeView}:${routeSurveyId || ''}`;
+    if (initializedRouteKeyRef.current === routeKey) return;
+    initializedRouteKeyRef.current = routeKey;
+
     if (routeView === 'create') {
       setLanguage('en');
       setTitle('');
@@ -176,7 +219,7 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
           );
           setTemplatePickerOpen(false);
         })
-        .catch((err) => showToast(`⚠️ ${err.message}`));
+        .catch((err) => showToastRef.current(`⚠️ ${err.message}`));
     } else if (routeView === 'analytics' && routeSurveyId) {
       setAnalyticsLoading(true);
       surveyService
@@ -185,10 +228,10 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
           setAnalyticsData(res.data || null);
           setDecisionInput(res.data?.decisionSummary || '');
         })
-        .catch((err) => showToast(`⚠️ Could not load analytics: ${err.message}`))
+        .catch((err) => showToastRef.current(`⚠️ Could not load analytics: ${err.message}`))
         .finally(() => setAnalyticsLoading(false));
     }
-  }, [routeView, routeSurveyId, showToast]);
+  }, [routeView, routeSurveyId]);
 
   const filteredConstituencies = useMemo(() => {
     return constituencies.filter((c) => {
@@ -202,6 +245,45 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
       );
     });
   }, [constituencies, constRegion, constSearch]);
+
+  const handleCreateConstituency = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    if (newConstName.trim().length < 2 || newConstDistrict.trim().length < 2) {
+      showToastRef.current('⚠️ Enter constituency name and district (at least 2 characters).');
+      return;
+    }
+    try {
+      setIsAddingConstituency(true);
+      const res = await constituencyService.create({
+        name: newConstName.trim(),
+        teluguName: newConstTeluguName.trim(),
+        state: newConstState,
+        district: newConstDistrict.trim(),
+        ...(newConstCode.trim() ? { code: newConstCode.trim().toUpperCase() } : {}),
+        locality: newConstLocality.trim()
+      });
+      const created = res?.data;
+      if (created) {
+        setConstituencies((prev) => [created, ...prev.filter((x) => x.constituencyKey !== created.constituencyKey)]);
+        setScope('SELECTED_CONSTITUENCIES');
+        setSelectedConstituencyKeys((prev) =>
+          prev.includes(created.constituencyKey) ? prev : [created.constituencyKey, ...prev]
+        );
+        window.dispatchEvent(new CustomEvent('now9_constituencies_updated', { detail: { constituencyKey: created.constituencyKey } }));
+        showToastRef.current(`✅ Added & selected constituency: ${created.name} (${created.code})`);
+      }
+      setNewConstName('');
+      setNewConstTeluguName('');
+      setNewConstDistrict('');
+      setNewConstCode('');
+      setNewConstLocality('');
+      setShowAddConstituency(false);
+    } catch (err) {
+      showToastRef.current(`⚠️ ${err.message || 'Could not add constituency'}`);
+    } finally {
+      setIsAddingConstituency(false);
+    }
+  };
 
   const handleLoadAdminPartyOptions = (qIndex) => {
     const targetKey = selectedConstituencyKeys[0] || constituencies[0]?.constituencyKey;
@@ -612,21 +694,47 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
             <div className="p-3.5 rounded-xl bg-[#161622] border border-[#262638] grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
                 <label className="text-[10.5px] font-bold text-amber-300 block mb-1">Active From (Start Time)</label>
-                <input
-                  type="datetime-local"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="w-full bg-[#101018] border border-[#2B2B3E] rounded-xl px-2.5 py-1.5 text-xs text-white"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={startDateInputRef}
+                    type="datetime-local"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    onClick={(e) => openNativeDateTimePicker(e.currentTarget)}
+                    style={{ colorScheme: 'dark' }}
+                    className="flex-1 min-w-0 bg-[#101018] border border-[#2B2B3E] focus:border-amber-400 rounded-xl px-2.5 py-1.5 text-xs text-white cursor-pointer outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => openNativeDateTimePicker(startDateInputRef.current)}
+                    className="p-2 rounded-xl bg-[#101018] border border-amber-400/40 text-amber-400 hover:bg-amber-400/15 cursor-pointer shrink-0"
+                    title="Open calendar & time picker"
+                  >
+                    <Calendar className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="text-[10.5px] font-bold text-amber-300 block mb-1">Active Until (End Time)</label>
-                <input
-                  type="datetime-local"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="w-full bg-[#101018] border border-[#2B2B3E] rounded-xl px-2.5 py-1.5 text-xs text-white"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={endDateInputRef}
+                    type="datetime-local"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    onClick={(e) => openNativeDateTimePicker(e.currentTarget)}
+                    style={{ colorScheme: 'dark' }}
+                    className="flex-1 min-w-0 bg-[#101018] border border-[#2B2B3E] focus:border-amber-400 rounded-xl px-2.5 py-1.5 text-xs text-white cursor-pointer outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => openNativeDateTimePicker(endDateInputRef.current)}
+                    className="p-2 rounded-xl bg-[#101018] border border-amber-400/40 text-amber-400 hover:bg-amber-400/15 cursor-pointer shrink-0"
+                    title="Open calendar & time picker"
+                  >
+                    <Calendar className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
               <label className="flex items-center gap-2 text-xs cursor-pointer pb-1.5">
                 <input
@@ -646,7 +754,7 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
                   <MapPin className="w-4 h-4 text-amber-400" />
                   <span>Constituency Targeting ({constituencies.length} AP &amp; TS Constituencies Loaded)</span>
                 </span>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {[
                     { id: 'ALL', label: 'All AP & TS' },
                     { id: 'STATE', label: 'By State' },
@@ -663,8 +771,100 @@ export default function AdminConstitutionalSurveys({ showToast = () => {} }) {
                       {sOpt.label}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setShowAddConstituency((v) => !v)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer flex items-center gap-1 border ${
+                      showAddConstituency
+                        ? 'bg-emerald-400 text-black border-emerald-400 font-black'
+                        : 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40 hover:bg-emerald-500/30'
+                    }`}
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add New Constituency</span>
+                  </button>
                 </div>
               </div>
+
+              {showAddConstituency && (
+                <div className="p-3.5 rounded-xl bg-[#101018] border border-emerald-500/40 space-y-2.5 animate-fadeIn">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-black text-emerald-300 flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5" />
+                      <span>Add New Assembly Constituency</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddConstituency(false)}
+                      className="text-gray-400 hover:text-white cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={newConstName}
+                      onChange={(e) => setNewConstName(e.target.value)}
+                      placeholder="Constituency Name *"
+                      className="bg-[#171722] border border-[#2B2B3E] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-400"
+                    />
+                    <input
+                      type="text"
+                      value={newConstDistrict}
+                      onChange={(e) => setNewConstDistrict(e.target.value)}
+                      placeholder="District Name *"
+                      className="bg-[#171722] border border-[#2B2B3E] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-400"
+                    />
+                    <select
+                      value={newConstState}
+                      onChange={(e) => setNewConstState(e.target.value)}
+                      className="bg-[#171722] border border-[#2B2B3E] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                    >
+                      <option value="Telangana">Telangana</option>
+                      <option value="Andhra Pradesh">Andhra Pradesh</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={newConstCode}
+                      onChange={(e) => setNewConstCode(e.target.value)}
+                      placeholder="Code (optional, e.g. TS-120)"
+                      className="bg-[#171722] border border-[#2B2B3E] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newConstLocality}
+                      onChange={(e) => setNewConstLocality(e.target.value)}
+                      placeholder="Mandals / Areas (optional)"
+                      className="bg-[#171722] border border-[#2B2B3E] rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newConstTeluguName}
+                      onChange={(e) => setNewConstTeluguName(e.target.value)}
+                      placeholder="Telugu Name (optional)"
+                      className="bg-[#171722] border border-[#2B2B3E] rounded-lg px-2.5 py-1.5 text-xs text-white font-telugu outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddConstituency(false)}
+                      className="px-3 py-1.5 rounded-lg bg-[#1C1C28] text-gray-300 text-[11px] font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isAddingConstituency}
+                      onClick={handleCreateConstituency}
+                      className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-[11px] font-black cursor-pointer disabled:opacity-50"
+                    >
+                      {isAddingConstituency ? 'Saving...' : 'Save & Select Constituency'}
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {scope === 'STATE' && (
                 <div className="flex gap-3">

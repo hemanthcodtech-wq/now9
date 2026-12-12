@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ADMIN_TAB_TO_ROUTE, resolveAdminTabFromPath } from '../routes/routeConfig';
 import { ClientConstituencyIndex } from '../utils/dsaSearch';
@@ -440,10 +440,10 @@ export default function NowNineAdminDashboard({
   const [liveConstituencyVotes, setLiveConstituencyVotes] = useState(initialBallotData.constituencyVotes);
   const [liveQuestionVotes, setLiveQuestionVotes] = useState(initialBallotData.questionVotes);
 
-  const showToast = (msg) => {
+  const showToast = useCallback((msg) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3000);
-  };
+  }, []);
 
   // Real-time listener for incoming citizen votes
   useEffect(() => {

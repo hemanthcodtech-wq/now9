@@ -674,7 +674,9 @@ export default function AdminBroadcastStudio({
                     type="datetime-local"
                     value={scheduledStartAt}
                     onChange={(e) => setScheduledStartAt(e.target.value)}
-                    className="w-full bg-[#12121A] border border-amber-400/40 rounded-xl px-3 py-2 text-xs text-white outline-none"
+                    onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
+                    style={{ colorScheme: 'dark' }}
+                    className="w-full bg-[#12121A] border border-amber-400/40 rounded-xl px-3 py-2 text-xs text-white outline-none cursor-pointer"
                     required
                   />
                 </div>
@@ -1065,7 +1067,9 @@ export default function AdminBroadcastStudio({
                     type="datetime-local"
                     value={editRecordModal.scheduledStartAtLocal || ''}
                     onChange={(e) => setEditRecordModal((p) => ({ ...p, scheduledStartAtLocal: e.target.value }))}
-                    className="w-full bg-[#0D0D14] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white"
+                    onClick={(e) => { try { e.currentTarget.showPicker?.(); } catch {} }}
+                    style={{ colorScheme: 'dark' }}
+                    className="w-full bg-[#0D0D14] border border-[#2B2B3E] rounded-xl px-3 py-2 text-xs text-white cursor-pointer"
                   />
                 </div>
               )}

@@ -75,6 +75,7 @@ import {
 } from '../data/nowNineCompleteAppData';
 import { SURVEY_QUESTIONS, PARTIES } from '../data/nowNineAppFlowData';
 import { 
+  ALL_LOCATIONS_DEFAULT,
   DEFAULT_DETECTED_LOCATION, 
   CONSTITUENCY_DATABASE, 
   resolveConstituencyAndParties 
@@ -322,19 +323,35 @@ export function ConstituencyPickerModal({
           </button>
         </div>
 
-        {/* 1. GPS Auto-Detect Button */}
-        <button
-          type="button"
-          onClick={() => {
-            if (onDetectLiveGps) onDetectLiveGps();
-            onClose();
-          }}
-          disabled={isLocating}
-          className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 via-amber-400/20 to-yellow-600/20 border border-amber-400 text-amber-300 font-extrabold text-[10px] flex items-center justify-center gap-2 hover:bg-amber-400/30 transition-all cursor-pointer shadow-md"
-        >
-          <span className="text-sm">🛰️</span>
-          <span>{isLocating ? 'Detecting via Device GPS...' : 'Auto-Detect My Live Address via GPS'}</span>
-        </button>
+        {/* 1. GPS Auto-Detect + All Locations Quick Actions */}
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (onDetectLiveGps) onDetectLiveGps();
+              onClose();
+            }}
+            disabled={isLocating}
+            className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-amber-500/20 via-amber-400/20 to-yellow-600/20 border border-amber-400 text-amber-300 font-extrabold text-[10px] flex items-center justify-center gap-1.5 hover:bg-amber-400/30 transition-all cursor-pointer shadow-md"
+          >
+            <span className="text-sm">🛰️</span>
+            <span>{isLocating ? 'Detecting GPS...' : 'Detect My Live GPS'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onLocationChange(ALL_LOCATIONS_DEFAULT);
+              onClose();
+            }}
+            className={`px-2.5 py-2 rounded-xl border text-[10px] font-bold shrink-0 cursor-pointer transition-all ${
+              currentLocation?.isAllLocations
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                : 'bg-[#181822] border-[#2B2B38] text-gray-300 hover:text-white'
+            }`}
+          >
+            🌐 All Locations
+          </button>
+        </div>
 
         {/* 2. Search Locality Input */}
         <div className="relative">
@@ -645,20 +662,20 @@ export function ScreenLogin({
               <div className="min-w-0">
                 <div className="flex items-center gap-1 leading-tight">
                   <span className="text-xs font-extrabold text-white truncate">
-                    {currentLocation
-                      ? `${currentLocation.locality || currentLocation.city}, ${currentLocation.city || currentLocation.state}`
-                      : activeLocating
-                        ? 'Detecting Current Location...'
-                        : 'Select Your Location'}
+                    {activeLocating && currentLocation?.isAllLocations
+                      ? 'Detecting Current Location...'
+                      : currentLocation
+                        ? `${currentLocation.locality || currentLocation.city}${currentLocation.city ? `, ${currentLocation.city}` : ''}`
+                        : 'All Locations, AP & Telangana'}
                   </span>
                   <span className="text-[10px] text-[#F5C754] font-bold">▾</span>
                 </div>
                 <span className="text-[9px] text-gray-400 block truncate mt-0.5 font-medium">
-                  {currentLocation
-                    ? `${currentLocation.assembly || currentLocation.district}${currentLocation.pincode ? ` • PIN ${currentLocation.pincode}` : ''}`
-                    : activeLocating
-                      ? 'Fetching exact GPS coordinates...'
-                      : 'Tap to choose constituency'}
+                  {activeLocating && currentLocation?.isAllLocations
+                    ? 'All Locations active • Fetching GPS if granted...'
+                    : currentLocation
+                      ? `${currentLocation.assembly || currentLocation.district}${currentLocation.pincode ? ` • PIN ${currentLocation.pincode}` : ''}`
+                      : 'All Constituencies • Tap GPS or choose area'}
                 </span>
               </div>
             </button>
@@ -915,7 +932,7 @@ export function Screen1Splash({ onGetStarted, onNavigate = null }) {
         {/* 4 Feature Icons Row */}
         <div className="w-full px-3 py-2 flex items-center justify-around text-center border-t border-b border-white/5 bg-[#101014]/80">
           {[
-            { label: 'Live On', icon: '🎙️', id: 'live-debates' },
+            { label: 'Live News', icon: '🎙️', id: 'live-debates' },
             { label: 'Jobs', icon: '💼', id: 'jobs' },
             { label: 'Common People', icon: '👥', id: 'common-people' },
             { label: 'Shows', icon: '📺', id: 'shows' },
@@ -1166,7 +1183,7 @@ function AdminPublicPollsWidget({ currentLocation, compact = false, onNotify = (
 // 2. SCREEN 2: HOME SCREEN
 export function Screen2Home({ 
   onNavigate, 
-  currentLocation = DEFAULT_DETECTED_LOCATION, 
+  currentLocation = ALL_LOCATIONS_DEFAULT, 
   onLocationChange = () => {}, 
   isLocating = false,
   onDetectLiveGps = () => {},
@@ -1495,7 +1512,7 @@ export function Screen2Home({
                 {[
                   { label: 'Political Survey', icon: FileText, target: 'survey', color: 'text-amber-400' },
                   { label: 'Local Jobs', icon: Briefcase, target: 'jobs', color: 'text-[#F5C754]' },
-                  { label: 'Live On', icon: Radio, target: 'live-debates', color: 'text-red-400' },
+                  { label: 'Live News', icon: Radio, target: 'live-debates', color: 'text-red-400' },
                   { label: 'Shows', icon: Tv, target: 'shows', color: 'text-amber-400' },
                   { label: 'Common People', icon: Users, target: 'common-people', color: 'text-emerald-400' },
                 ].map((item) => {
@@ -1793,7 +1810,7 @@ export function Screen2Home({
 
             {/* 2x2 Feature Tiles Grid */}
             <div className="grid grid-cols-2 gap-2.5">
-              {/* Tile 1: Live On */}
+              {/* Tile 1: Live News */}
               <button 
                 type="button"
                 onClick={() => {
@@ -1816,7 +1833,7 @@ export function Screen2Home({
                   )}
                 </div>
                 <h3 className="font-black text-[14px] sm:text-[15px] text-white leading-snug tracking-tight flex items-center justify-center gap-1">
-                  <span>Live On</span>
+                  <span>Live News</span>
                   {activeBroadcast?.isLive && (
                     <span className="px-1.5 py-0.2 rounded bg-red-600 text-white text-[7.5px] font-black uppercase tracking-wider">LIVE</span>
                   )}
@@ -2031,7 +2048,7 @@ export function Screen3Survey({
   onDetectLiveGps = () => {},
   onSelectSurveyParty = () => {}
 }) {
-  const loc = currentLocation || DEFAULT_DETECTED_LOCATION;
+  const loc = currentLocation || ALL_LOCATIONS_DEFAULT;
   const partiesList = useConstituencyOptions(loc);
   const surveyConstituencyKey = getConstituencyKeyFromLocation(loc);
   const [lockedSurveyBallot, setLockedSurveyBallot] = useState(() => getLockedBallotForConstituency(surveyConstituencyKey));
@@ -2919,7 +2936,7 @@ export function Screen4LiveDebates({ onBack, onSelectDebate, onNavigate }) {
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <h2 className="text-xs font-extrabold text-white">Live On & Debates</h2>
+          <h2 className="text-xs font-extrabold text-white">Live News &amp; Debates</h2>
         </div>
         <div className="flex items-center gap-1.5">
           {activeBroadcast?.isLive ? (
@@ -5314,7 +5331,7 @@ export function PhoneFrame({ children, title = null, stepBadge = null, isCard = 
       <div 
         className="relative w-full max-w-[420px] h-[100dvh] max-h-[100dvh] sm:h-[min(850px,calc(100vh-44px))] sm:rounded-[34px] sm:p-[4px] sm:bg-gradient-to-b sm:from-[#3E382A] sm:via-[#1E1E22] sm:to-[#322B1C] sm:shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] sm:border sm:border-[#52482E]/80 transition-all duration-300 flex flex-col min-h-0 overflow-hidden"
       >
-        <div className="w-full h-full min-h-0 sm:rounded-[30px] overflow-hidden bg-[#0A0A0D] sm:border sm:border-black/90 relative flex flex-col">
+        <div className="citizen-shell w-full h-full min-h-0 sm:rounded-[30px] overflow-hidden bg-[#0A0A0D] sm:border sm:border-black/90 relative flex flex-col">
           {children}
         </div>
       </div>

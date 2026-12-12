@@ -1,14 +1,14 @@
 import { useState, useCallback, useEffect } from 'react';
 import {
-  DEFAULT_DETECTED_LOCATION,
+  ALL_LOCATIONS_DEFAULT,
   fetchLiveUserAddress
 } from '../data/locationConstituencyData';
 import { recordCustomerActivity } from '../data/customerActivityStore';
 import { recordCitizenLogin } from '../data/citizenSessionStore';
 
 export function useLocationTracker({ disabled = false } = {}) {
-  const [currentLocation, setCurrentLocation] = useState(null);
-  const [isLocating, setIsLocating] = useState(!disabled);
+  const [currentLocation, setCurrentLocation] = useState(ALL_LOCATIONS_DEFAULT);
+  const [isLocating, setIsLocating] = useState(false);
   const [locationToast, setLocationToast] = useState(null);
 
   const detectLiveGpsLocation = useCallback(() => {
@@ -20,21 +20,24 @@ export function useLocationTracker({ disabled = false } = {}) {
     setIsLocating(true);
 
     const finishLocating = (resolvedLocation = null) => {
-      const finalLoc = resolvedLocation || DEFAULT_DETECTED_LOCATION;
+      // Never default to Jubilee Hills if location access was not granted or failed; stay on All Locations
+      const finalLoc = resolvedLocation || ALL_LOCATIONS_DEFAULT;
       setCurrentLocation(finalLoc);
-      recordCustomerActivity({
-        type: 'location',
-        title: 'Citizen Geofence Synced',
-        detail: `Citizen location in ${finalLoc.locality || finalLoc.city} (${finalLoc.assembly})`,
-        location: `${finalLoc.locality || finalLoc.city}, ${finalLoc.assembly}`,
-        icon: '📍',
-        badgeColor: 'sky',
-        badgeText: 'GPS Verified'
-      });
-      recordCitizenLogin({
-        location: finalLoc,
-        method: resolvedLocation ? 'Auto GPS Detection' : 'Live Citizen Session'
-      });
+      if (resolvedLocation) {
+        recordCustomerActivity({
+          type: 'location',
+          title: 'Citizen Geofence Synced',
+          detail: `Citizen location in ${finalLoc.locality || finalLoc.city} (${finalLoc.assembly})`,
+          location: `${finalLoc.locality || finalLoc.city}, ${finalLoc.assembly}`,
+          icon: '📍',
+          badgeColor: 'sky',
+          badgeText: 'GPS Verified'
+        });
+        recordCitizenLogin({
+          location: finalLoc,
+          method: 'Auto GPS Detection'
+        });
+      }
       setIsLocating(false);
     };
 
@@ -62,8 +65,8 @@ export function useLocationTracker({ disabled = false } = {}) {
   }, [disabled]);
 
   const handleLocationChange = useCallback((newLoc) => {
-    setCurrentLocation(newLoc);
-    if (newLoc) {
+    setCurrentLocation(newLoc || ALL_LOCATIONS_DEFAULT);
+    if (newLoc && !newLoc.isAllLocations) {
       recordCustomerActivity({
         type: 'location',
         title: 'Constituency Changed',
@@ -85,7 +88,22 @@ export function useLocationTracker({ disabled = false } = {}) {
       setIsLocating(false);
       return;
     }
-    detectLiveGpsLocation();
+    // Check permission state first: prompt/auto-detect GPS; stay on All Locations until access is granted
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((perm) => {
+          if (perm.state === 'denied') {
+            setCurrentLocation(ALL_LOCATIONS_DEFAULT);
+            setIsLocating(false);
+          } else {
+            detectLiveGpsLocation();
+          }
+        })
+        .catch(() => detectLiveGpsLocation());
+    } else {
+      detectLiveGpsLocation();
+    }
   }, [disabled, detectLiveGpsLocation]);
 
   return {

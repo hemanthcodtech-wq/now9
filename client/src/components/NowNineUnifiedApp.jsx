@@ -26,6 +26,7 @@ import NowNineAdminDashboard from './NowNineAdminDashboard';
 import { recordCustomerActivity } from '../data/customerActivityStore';
 import { recordCitizenLogin } from '../data/citizenSessionStore';
 import { 
+  ALL_LOCATIONS_DEFAULT,
   DEFAULT_DETECTED_LOCATION, 
   CONSTITUENCY_DATABASE,
   fetchLiveUserAddress,
@@ -96,7 +97,7 @@ export default function NowNineUnifiedApp() {
     setActiveScreenId(targetId);
   };
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [currentLocation, setCurrentLocation] = useState(DEFAULT_DETECTED_LOCATION);
+  const [currentLocation, setCurrentLocation] = useState(ALL_LOCATIONS_DEFAULT);
   const [selectedSurveyParty, setSelectedSurveyParty] = useState(null);
   const [isLocating, setIsLocating] = useState(true);
   const [locationToast, setLocationToast] = useState(null);
@@ -118,21 +119,23 @@ export default function NowNineUnifiedApp() {
       const remaining = Math.max(0, minDisplayDuration - elapsed);
 
       setTimeout(() => {
-        const finalLoc = resolvedLocation || DEFAULT_DETECTED_LOCATION;
+        const finalLoc = resolvedLocation || ALL_LOCATIONS_DEFAULT;
         setCurrentLocation(finalLoc);
-        recordCustomerActivity({
-          type: 'location',
-          title: 'Citizen Geofence Synced',
-          detail: `Citizen location in ${finalLoc.locality || finalLoc.city} (${finalLoc.assembly})`,
-          location: `${finalLoc.locality || finalLoc.city}, ${finalLoc.assembly}`,
-          icon: '📍',
-          badgeColor: 'sky',
-          badgeText: 'GPS Verified'
-        });
-        recordCitizenLogin({
-          location: finalLoc,
-          method: resolvedLocation ? 'Auto GPS Detection' : 'Live Citizen Session'
-        });
+        if (resolvedLocation) {
+          recordCustomerActivity({
+            type: 'location',
+            title: 'Citizen Geofence Synced',
+            detail: `Citizen location in ${finalLoc.locality || finalLoc.city} (${finalLoc.assembly})`,
+            location: `${finalLoc.locality || finalLoc.city}, ${finalLoc.assembly}`,
+            icon: '📍',
+            badgeColor: 'sky',
+            badgeText: 'GPS Verified'
+          });
+          recordCitizenLogin({
+            location: finalLoc,
+            method: 'Auto GPS Detection'
+          });
+        }
         setIsLocating(false);
       }, remaining);
     };
@@ -344,10 +347,10 @@ export default function NowNineUnifiedApp() {
             </div>
             <div className="flex flex-col text-left leading-none">
               <span className="text-xs font-bold text-white group-hover:text-amber-300">
-                {currentLocation?.locality || 'Jubilee Hills'}, {currentLocation?.city || 'Hyderabad'}
+                {currentLocation?.locality || 'All Locations'}{currentLocation?.city ? `, ${currentLocation.city}` : ''}
               </span>
               <span className="text-[9px] text-gray-400 mt-0.5">
-                {currentLocation?.assembly || 'Jubilee Hills / Khairatabad Assembly'} • PIN {currentLocation?.pincode || '500033'}
+                {currentLocation?.assembly || 'All Locations (AP & Telangana)'}{currentLocation?.pincode ? ` • PIN ${currentLocation.pincode}` : ''}
               </span>
             </div>
             <span className="text-[9px] px-2.5 py-0.5 rounded-full bg-[#1A170F] text-[#F5C754] border border-[#F5C754]/80 font-bold ml-1 flex items-center gap-1 shadow-xs">

@@ -5,7 +5,7 @@ import { ROLES } from '../constants/roles.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendPaginated, sendSuccess } from '../utils/response.js';
 import { buildSafeRegex, parsePagination } from '../utils/pagination.js';
-import { NotFoundError } from '../utils/ApiError.js';
+import { NotFoundError, ConflictError } from '../utils/ApiError.js';
 import { recordAuditLog } from '../services/audit.service.js';
 import { emitSocketEvent } from '../sockets/index.js';
 import { cacheStore } from '../config/redis.js';
@@ -31,8 +31,8 @@ export const updateConstituencyOptionsSchema = {
 
 export const upsertConstituencySchema = {
   body: z.object({
-    constituencyKey: z.string().trim().min(2).max(100),
-    code: z.string().trim().min(2).max(20),
+    constituencyKey: z.string().trim().min(2).max(100).optional(),
+    code: z.string().trim().min(2).max(20).optional(),
     assemblyNumber: z.number().int().min(1).optional().default(999),
     name: z.string().trim().min(2).max(200),
     teluguName: z.string().trim().optional().default(''),
@@ -168,7 +168,23 @@ export const getConstituency = asyncHandler(async (req, res) => {
 
 export const createConstituency = asyncHandler(async (req, res) => {
   const payload = req.body;
-  const key = payload.constituencyKey.toLowerCase();
+  const rawSlug = String(payload.constituencyKey || payload.name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  const key = rawSlug || `const-${Date.now().toString(36)}`;
+  const statePrefix = payload.state === 'Telangana' ? 'TS' : 'AP';
+  const code = String(payload.code || `${statePrefix}-${Math.floor(300 + (Date.now() % 690))}`)
+    .trim()
+    .toUpperCase();
+
+  const existing = await Constituency.findOne({
+    $or: [{ constituencyKey: key }, { code }]
+  }).lean();
+  if (existing) {
+    throw new ConflictError(`Constituency already exists (${existing.name} / ${existing.code})`);
+  }
+
   const options =
     payload.options && payload.options.length >= 2
       ? payload.options.map((opt, idx) => ({ ...opt, displayOrder: opt.displayOrder ?? idx }))
@@ -177,13 +193,15 @@ export const createConstituency = asyncHandler(async (req, res) => {
   const created = await Constituency.create({
     ...payload,
     constituencyKey: key,
-    code: payload.code.toUpperCase(),
+    code,
     options,
     adminCustomized: Boolean(payload.options),
     updatedBy: req.user._id
   });
 
   await cacheStore.del('constituencies:index');
+  emitSocketEvent('public', 'constituencies:updated', { constituencyKey: key });
+  emitSocketEvent('admin', 'constituencies:updated', { constituencyKey: key });
 
   await recordAuditLog({
     actorId: req.user._id,

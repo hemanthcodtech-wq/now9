@@ -165,3 +165,30 @@
 .animate-bounce-up {
   animation: bounceUp 1.8s ease-in-out infinite;
 }
+
+/* Slightly larger, clearer typography for Citizen content without widening layout */
+.citizen-shell .text-\[8\.5px\] {
+  font-size: 9.5px;
+}
+.citizen-shell .text-\[9px\] {
+  font-size: 10.5px;
+}
+.citizen-shell .text-\[9\.5px\] {
+  font-size: 11px;
+}
+.citizen-shell .text-\[10px\] {
+  font-size: 11.5px;
+}
+.citizen-shell .text-\[10\.5px\] {
+  font-size: 12px;
+}
+.citizen-shell .text-\[11px\] {
+  font-size: 12px;
+}
+.citizen-shell .text-\[12px\],
+.citizen-shell .text-xs {
+  font-size: 0.8125rem;
+}
+.citizen-shell .text-sm {
+  font-size: 0.9375rem;
+}

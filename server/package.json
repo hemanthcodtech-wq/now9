@@ -8,6 +8,7 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "seed": "node scripts/seed.js",
+    "seed:admin": "node scripts/seedAdmin.js",
     "create:admin": "node scripts/createAdmin.js",
     "db:indexes": "node scripts/createIndexes.js",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --runInBand",

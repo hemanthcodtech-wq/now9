@@ -14,7 +14,7 @@ try {
 } catch {}
 
 export function getConstituencyKeyFromLocation(location) {
-  if (!location) return 'kurnool';
+  if (!location || location.isAllLocations || location.id === 'all-locations') return null;
   if (location.constituencyKey) return String(location.constituencyKey).toLowerCase();
   const assemblyRaw = String(location.assembly || '').toLowerCase();
   const text = `${location.id || ''} ${assemblyRaw} ${location.city || ''} ${location.locality || ''} ${location.district || ''}`.toLowerCase();

@@ -294,6 +294,25 @@ export function getAndhraAllParties(assembly = 'Andhra Assembly', locality = 'Lo
   ];
 }
 
+export const ALL_LOCATIONS_DEFAULT = {
+  id: 'all-locations',
+  constituencyKey: null,
+  isAllLocations: true,
+  locality: 'All Locations',
+  city: 'AP & Telangana',
+  district: 'All Constituencies',
+  state: '',
+  pincode: '',
+  ward: 'All AP & Telangana Constituencies',
+  assembly: 'All Locations (AP & Telangana)',
+  parliament: 'Andhra Pradesh & Telangana',
+  formattedAddress: 'All Locations • Andhra Pradesh & Telangana',
+  exactAddress: 'All Locations • Andhra Pradesh & Telangana',
+  gpsCoordinates: '',
+  detectionMethod: 'All Locations (Grant GPS for local area)',
+  parties: getTelanganaAllParties('All Constituencies', 'All Locations')
+};
+
 export const DEFAULT_DETECTED_LOCATION = {
   id: 'hyderabad-jubilee',
   locality: 'Jubilee Hills',
